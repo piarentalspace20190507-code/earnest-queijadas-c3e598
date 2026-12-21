@@ -45,6 +45,7 @@ class AutomationAccessibilityService: AccessibilityService() {
                 }
             }
         }
+        if(phase=="WAIT_TAP" || phase=="WAIT_DONE") { val errorText=findAnyError(rootInActiveWindow ?: return); if(errorText!=null) { handleRecognizedError(step,errorText); return } }
         val tapKey=if(step==1) "tap1" else "tap2"
         val doneKey=if(step==1) "done1" else "done2"
         val target=prefs.getString(if(phase=="WAIT_TAP") tapKey else doneKey,"") ?: ""
@@ -63,14 +64,63 @@ class AutomationAccessibilityService: AccessibilityService() {
         } else if(phase=="WAIT_DONE") {
             prefs.edit().putString("phase","STEP_DONE").apply()
             Log.i("AutoTask","Completion text detected for step $step")
+            recordStepResult(step,"成功","完了文言を検出")
             if(step==1) {
                 // 1件目の完了後、TikTok Liteをバックグラウンド終了してから2件目へ進む。
                 prefs.edit().putString("phase","CLEANUP_TIKTOK").apply()
                 handler.postDelayed({ stopTikTokAndOpenSecond() },500)
-            } else finishRun("2件とも完了文言を検出")
+            } else finishRun(buildRunSummary())
         }
     }
 
+    private fun findAnyError(root:AccessibilityNodeInfo):String? {
+        val phrases=listOf("不明なエラー","一日一回","あなたのアカウント","参加出来ません","状態に失敗しました")
+        return phrases.firstOrNull { phrase -> findText(root,phrase)!=null }
+    }
+
+    private fun handleRecognizedError(step:Int, phrase:String) {
+        val p=getSharedPreferences("task",0)
+        val retryKey="retry"+step
+        val retries=p.getInt(retryKey,0)
+        if(phrase=="不明なエラー" && retries<2) {
+            val next=retries+1
+            p.edit().putInt(retryKey,next).putString("phase","RETRYING").apply()
+            appendLog(step.toString()+"件目: 不明なエラー。URLを再度開き直します ("+next+"/2)")
+            handler.postDelayed({
+                if(p.getBoolean("running",false) && p.getInt("step",1)==step && p.getString("phase","")=="RETRYING") {
+                    p.edit().putString("phase","OPENING_URL").apply()
+                    openUrl(step)
+                }
+            },1800)
+            return
+        }
+        val detail=if(phrase=="不明なエラー") "再試行上限到達: "+phrase else "失敗文言を検出: "+phrase
+        recordStepResult(step,"失敗",detail)
+        appendLog(step.toString()+"件目: "+detail+"。次のURLへ進みます")
+        if(step==1) {
+            p.edit().putString("phase","CLEANUP_TIKTOK").apply()
+            handler.postDelayed({ stopTikTokAndOpenSecond() },500)
+        } else finishRun(buildRunSummary())
+    }
+
+    private fun recordStepResult(step:Int,status:String,detail:String) {
+        val p=getSharedPreferences("task",0)
+        val now=java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date())
+        p.edit().putString("result"+step,status+": "+detail+" ("+now+")").apply()
+    }
+
+    private fun appendLog(line:String) {
+        val p=getSharedPreferences("task",0)
+        val old=p.getString("eventLog","") ?: ""
+        val stamp=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date())
+        val updated=(old+"\n["+stamp+"] "+line).trim().takeLast(5000)
+        p.edit().putString("eventLog",updated).putString("lastEvent",line).apply()
+    }
+
+    private fun buildRunSummary():String {
+        val p=getSharedPreferences("task",0)
+        return "1件目: "+(p.getString("result1","未記録") ?: "未記録")+" / 2件目: "+(p.getString("result2","未記録") ?: "未記録")
+    }
     private fun findText(node:AccessibilityNodeInfo, text:String):AccessibilityNodeInfo? {
         val found=node.findAccessibilityNodeInfosByText(text)
         if(found.isNotEmpty()) return found.first()
@@ -137,18 +187,27 @@ class AutomationAccessibilityService: AccessibilityService() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             p.edit().putString("phase","WAIT_TAP").apply()
+            appendLog(step.toString()+"件目のURLを開きました")
             handler.postDelayed({ checkTimeout(step,"WAIT_TAP") },180000)
-        } catch(e:Exception) { finishRun("ブラウザ起動失敗: "+e.message) }
+        } catch(e:Exception) {
+            recordStepResult(step,"失敗","ブラウザ起動失敗: "+e.message)
+            if(step==1) { p.edit().putString("phase","CLEANUP_TIKTOK").apply(); handler.postDelayed({ stopTikTokAndOpenSecond() },500) }
+            else finishRun(buildRunSummary())
+        }
     }
 
     private fun checkTimeout(step:Int, expected:String) {
         val p=getSharedPreferences("task",0)
-        if(p.getBoolean("running",false) && p.getInt("step",1)==step && p.getString("phase","")==expected)
-            finishRun("タイムアウト: "+step+"件目 / "+expected)
+        if(p.getBoolean("running",false) && p.getInt("step",1)==step && p.getString("phase","")==expected) {
+            recordStepResult(step,"失敗","タイムアウト: "+expected)
+            appendLog(step.toString()+"件目: タイムアウト。処理を終了します")
+            finishRun(buildRunSummary())
+        }
     }
 
     private fun finishRun(message:String) {
         val p=getSharedPreferences("task",0)
+        appendLog("実行終了: "+message)
         p.edit().putBoolean("running",false).putString("phase","FINISHED")
             .putString("lastResult",message).putString("finished",System.currentTimeMillis().toString()).apply()
         try {
