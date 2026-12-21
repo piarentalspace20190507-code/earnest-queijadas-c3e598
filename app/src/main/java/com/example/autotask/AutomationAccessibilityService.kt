@@ -210,9 +210,16 @@ class AutomationAccessibilityService: AccessibilityService() {
     private fun checkTimeout(step:Int, expected:String) {
         val p=getSharedPreferences("task",0)
         if(p.getBoolean("running",false) && p.getInt("step",1)==step && p.getString("phase","")==expected) {
-            recordStepResult(step,"失敗","タイムアウト: "+expected)
-            appendLog(step.toString()+"件目: タイムアウト。処理を終了します")
-            finishRun(buildRunSummary())
+            val detail = "タイムアウト: " + expected
+            recordStepResult(step,"失敗",detail)
+            appendLog(step.toString()+"件目: "+detail)
+            if(step==1) {
+                appendLog("1件目の判定時間を超過したため、2件目へ進みます")
+                p.edit().putString("phase","CLEANUP_TIKTOK").apply()
+                handler.postDelayed({ stopTikTokAndOpenSecond() },500)
+            } else {
+                finishRun(buildRunSummary())
+            }
         }
     }
 
