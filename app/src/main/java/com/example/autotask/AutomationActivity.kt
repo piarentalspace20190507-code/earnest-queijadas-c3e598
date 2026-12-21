@@ -54,7 +54,7 @@ class AutomationActivity: Activity() {
             return
         }
         if(System.currentTimeMillis()-startedAt>120000) {
-            getSharedPreferences("task",0).edit().putBoolean("running",false).putString("phase","ERROR")
+            getSharedPreferences("task",0).edit().putBoolean("running",true).putString("phase","ERROR")
                 .putString("lastResult","Wi-Fi接続タイムアウト").apply()
             status.text="Wi-Fi接続を確認できませんでした。実行を中止しました。"
             wake?.let { if(it.isHeld) it.release() }
