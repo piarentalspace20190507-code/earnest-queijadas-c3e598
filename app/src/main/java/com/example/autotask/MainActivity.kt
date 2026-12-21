@@ -21,7 +21,7 @@ class MainActivity : Activity() {
             val e = EditText(this).apply {
                 this.hint = hint
                 setText(p.getString(key, ""))
-                singleLine = true
+                setSingleLine(true)
             }
             root.addView(e)
             return e
