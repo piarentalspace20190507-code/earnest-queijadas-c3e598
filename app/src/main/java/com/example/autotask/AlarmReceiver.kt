@@ -12,6 +12,20 @@ import android.os.Build
 class AlarmReceiver: BroadcastReceiver() {
     override fun onReceive(context:Context,intent:Intent?) {
         Scheduler.scheduleNext(context)
+        val pending=goAsync()
+        Thread {
+            try {
+                val p=context.getSharedPreferences("task",0)
+                if(p.getString("syncRole","master")=="child" && p.getString("syncEndpoint","")?.isNotBlank()==true) {
+                    // Offline devices retain their last successfully synchronized URLs.
+                    SyncClient.syncBlocking(context)
+                }
+            } catch (_:Exception) { }
+            try { showNotification(context) } finally { pending.finish() }
+        }.start()
+    }
+
+    private fun showNotification(context:Context) {
         val channelId="autotask_alarm"
         val manager=context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if(Build.VERSION.SDK_INT>=26) {
