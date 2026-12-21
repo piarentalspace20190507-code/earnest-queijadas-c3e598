@@ -60,7 +60,7 @@ class AutomationAccessibilityService: AccessibilityService() {
             prefs.edit().putString("phase","STEP_DONE").apply()
             Log.i("AutoTask","Completion text detected for step $step")
             if(step==1) {
-                prefs.edit().putInt("step",2).putString("phase","WAIT_TAP").apply()
+                prefs.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
                 handler.postDelayed({ openUrl(2) },1200)
             } else finishRun("2件とも完了文言を検出")
         }
@@ -90,9 +90,11 @@ class AutomationAccessibilityService: AccessibilityService() {
         val p=getSharedPreferences("task",0)
         val url=p.getString(if(step==1) "url1" else "url2","") ?: ""
         if(url.isBlank()) { finishRun("URL未設定"); return }
-        try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        catch(e:Exception) { finishRun("ブラウザ起動失敗: "+e.message) }
-        handler.postDelayed({ checkTimeout(step,"WAIT_TAP") },180000)
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            p.edit().putString("phase","WAIT_TAP").apply()
+            handler.postDelayed({ checkTimeout(step,"WAIT_TAP") },180000)
+        } catch(e:Exception) { finishRun("ブラウザ起動失敗: "+e.message) }
     }
 
     private fun checkTimeout(step:Int, expected:String) {
