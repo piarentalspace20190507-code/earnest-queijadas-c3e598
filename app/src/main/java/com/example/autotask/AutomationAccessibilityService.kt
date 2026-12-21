@@ -28,6 +28,27 @@ class AutomationAccessibilityService: AccessibilityService() {
         val prefs=getSharedPreferences("task",0)
         if(!prefs.getBoolean("running",false)) return
         val phase=prefs.getString("phase","") ?: ""
+        if(phase=="WAIT_TAP" || phase=="WAIT_DONE") {
+            event?.packageName?.toString()?.takeIf { it.isNotBlank() }?.let {
+                prefs.edit().putString("activePackage",it).apply()
+            }
+        }
+        if(phase=="CLEANUP_FORCE_STOP") {
+            val button=findAnyText(rootInActiveWindow,"強制停止","強制終了","Force stop")
+            if(button!=null && clickNode(button)) {
+                prefs.edit().putString("phase","CLEANUP_CONFIRM").apply()
+                appendLog("対象アプリの強制停止を要求しました。確認画面を処理します")
+            }
+            return
+        }
+        if(phase=="CLEANUP_CONFIRM") {
+            val confirm=findAnyText(rootInActiveWindow,"OK","強制停止","強制終了","Force stop")
+            if(confirm!=null && clickNode(confirm)) {
+                appendLog("Androidの強制停止確認を実行しました")
+                completeCleanupAndOpenSecond()
+            }
+            return
+        }
         if(phase=="ERROR") {
             finishRun(prefs.getString("lastResult","処理失敗") ?: "処理失敗")
             return
@@ -46,7 +67,7 @@ class AutomationAccessibilityService: AccessibilityService() {
                 }
             }
         }
-        if(phase=="WAIT_TAP" || phase=="WAIT_DONE") { val errorText=findAnyError(rootInActiveWindow ?: return); if(errorText!=null) { handleRecognizedError(step,errorText); return } }
+        if(phase=="WAIT_TAP" || phase=="WAIT_DONE") { val errorText=findAnyError(rootInActiveWindow ?: return); if(errorText!=null) { handleRecognizedError(step,errorText,event?.packageName?.toString()); return } }
         // 完了判定用の入力欄は設けず、固定の失敗文言を監視する。
         // WAIT_DONE中は失敗文言が出れば上の判定で処理し、一定時間何も出なければ正常終了とする。
         if(phase=="WAIT_DONE") return
@@ -70,7 +91,7 @@ class AutomationAccessibilityService: AccessibilityService() {
         return phrases.firstOrNull { phrase -> findText(root,phrase)!=null }
     }
 
-    private fun handleRecognizedError(step:Int, phrase:String) {
+    private fun handleRecognizedError(step:Int, phrase:String, detectedPackage:String?) {
         val p=getSharedPreferences("task",0)
         val retryKey="retry"+step
         val retries=p.getInt(retryKey,0)
@@ -92,7 +113,9 @@ class AutomationAccessibilityService: AccessibilityService() {
         recordStepResult(step,"失敗",detail)
         appendLog(step.toString()+"件目: "+detail+"。次のURLへ進みます")
         if(step==1) {
-            p.edit().putString("phase","CLEANUP_TIKTOK").apply()
+            p.edit().putString("phase","CLEANUP_TIKTOK")
+                .putString("activePackage",detectedPackage ?: p.getString("activePackage",""))
+                .apply()
             handler.postDelayed({ stopTikTokAndOpenSecond() },500)
         } else finishRun(buildRunSummary())
     }
@@ -135,43 +158,57 @@ class AutomationAccessibilityService: AccessibilityService() {
         return false
     }
 
+    private fun findAnyText(root:AccessibilityNodeInfo?, vararg phrases:String):AccessibilityNodeInfo? {
+        if(root==null) return null
+        for(phrase in phrases) {
+            val node=findText(root,phrase)
+            if(node!=null) return node
+        }
+        return null
+    }
+
     private fun stopTikTokAndOpenSecond() {
         val p=getSharedPreferences("task",0)
         if(!p.getBoolean("running",false) || p.getString("phase","")!="CLEANUP_TIKTOK") return
-
-        // まずホームへ戻し、TikTok Liteを前面アプリではなくバックグラウンドにする。
-        performGlobalAction(GLOBAL_ACTION_HOME)
-        handler.postDelayed({
-            try {
-                val pm=getSystemService(POWER_SERVICE) as PowerManager
-                val packageManager=packageManager
-                @Suppress("DEPRECATION")
-                val apps=packageManager.getInstalledApplications(0)
-                val tiktokPackages=apps.filter { app ->
-                    val packageName=app.packageName.lowercase()
-                    val label=packageManager.getApplicationLabel(app).toString().lowercase()
-                    packageName.contains("musically") || label.contains("tiktok")
-                }.map { it.packageName }.distinct()
-
-                val activityManager=getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
-                tiktokPackages.forEach { packageName ->
-                    try {
-                        activityManager.killBackgroundProcesses(packageName)
-                        Log.i("AutoTask","Requested background process stop: $packageName")
-                    } catch(e:Exception) {
-                        Log.w("AutoTask","Could not stop $packageName",e)
-                    }
+        val packageName=p.getString("activePackage","") ?: ""
+        if(packageName.isBlank()) {
+            appendLog("対象アプリを特定できないため、ホームへ戻して2件目へ進みます")
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            handler.postDelayed({ completeCleanupAndOpenSecond() },1200)
+            return
+        }
+        try {
+            appendLog("対象アプリをAndroid設定から強制停止します: "+packageName)
+            p.edit().putString("phase","CLEANUP_FORCE_STOP").apply()
+            val intent=Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:"+packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            handler.postDelayed({
+                if(p.getBoolean("running",false) &&
+                    (p.getString("phase","")=="CLEANUP_FORCE_STOP" || p.getString("phase","")=="CLEANUP_CONFIRM")) {
+                    appendLog("強制停止画面を操作できなかったため、ホームへ戻して2件目へ進みます")
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    completeCleanupAndOpenSecond()
                 }
-            } catch(e:Exception) {
-                Log.w("AutoTask","TikTok Lite cleanup failed",e)
-            }
+            },20000)
+        } catch(e:Exception) {
+            Log.w("AutoTask","Could not open app force-stop settings",e)
+            appendLog("強制停止画面を開けませんでした。2件目へ進みます")
+            completeCleanupAndOpenSecond()
+        }
+    }
 
-            // 終了要求の後に2件目のURLを開く。
-            if(p.getBoolean("running",false) && p.getString("phase","")=="CLEANUP_TIKTOK") {
-                p.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
-                handler.postDelayed({ openUrl(2) },1200)
-            }
-        },1500)
+    private fun completeCleanupAndOpenSecond() {
+        val p=getSharedPreferences("task",0)
+        if(!p.getBoolean("running",false)) return
+        if(p.getString("phase","")!="CLEANUP_FORCE_STOP" &&
+            p.getString("phase","")!="CLEANUP_CONFIRM" &&
+            p.getString("phase","")!="CLEANUP_TIKTOK") return
+        timeoutTasks[1]?.let { handler.removeCallbacks(it) }
+        timeoutTasks.remove(1)
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        p.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
+        handler.postDelayed({ openUrl(2) },1200)
     }
 
     private fun openUrl(step:Int) {
