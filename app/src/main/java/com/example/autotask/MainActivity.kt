@@ -24,12 +24,19 @@ class MainActivity : Activity() {
         val tap2=field("2つ目の画面でタップする文字","tap2")
         val done2=field("2つ目の処理完了を示す文字","done2")
         val time=field("毎日の実行時刻 HH:mm","time")
-        val status=TextView(this).apply {
-            textSize=14f
-            text="前回の結果: "+(p.getString("lastResult","まだ実行していません") ?: "")
-            setPadding(0,16,0,16)
-        }
+        root.addView(TextView(this).apply { text="実行結果"; textSize=20f })
+        val status=TextView(this).apply { textSize=14f; setPadding(0,12,0,12) }
+        val resultView=TextView(this).apply { textSize=14f; setPadding(0,8,0,16) }
         root.addView(status)
+        root.addView(resultView)
+        fun refreshResults() {
+            status.text="前回の結果: "+(p.getString("lastResult","まだ実行していません") ?: "")+
+                "\n状態: "+(p.getString("phase","待機中") ?: "待機中")
+            resultView.text="1つ目: "+(p.getString("result1","未実行") ?: "未実行")+
+                "\n2つ目: "+(p.getString("result2","未実行") ?: "未実行")+
+                "\n\n実行ログ:\n"+(p.getString("eventLog","まだログはありません") ?: "")
+        }
+        refreshResults()
         val save=Button(this).apply { text="設定を保存して毎日予約" }
         root.addView(save)
         save.setOnClickListener {
@@ -60,7 +67,7 @@ class MainActivity : Activity() {
         }
         val refresh=Button(this).apply { text="実行結果を更新" }
         root.addView(refresh)
-        refresh.setOnClickListener { status.text="前回の結果: "+(p.getString("lastResult","まだ実行していません") ?: "")+"\n状態: "+(p.getString("phase","") ?: "") }
+        refresh.setOnClickListener { refreshResults() }
         setContentView(ScrollView(this).apply { addView(root) })
     }
 }
