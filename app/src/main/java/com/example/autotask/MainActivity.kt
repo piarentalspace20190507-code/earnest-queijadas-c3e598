@@ -12,108 +12,113 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 24)
+        val root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(24,24,24,24) }
+        fun field(hint:String,key:String):EditText {
+            val e=EditText(this).apply { this.hint=hint; setText(p.getString(key,"")); setSingleLine(true) }
+            root.addView(e); return e
         }
+        root.addView(TextView(this).apply { text="毎日の自動実行設定"; textSize=22f })
+        root.addView(TextView(this).apply { text="端末の役割"; textSize=16f; setPadding(0,16,0,4) })
+        val role=Spinner(this)
+        role.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("親機（URLを管理）","子機（URLを自動同期）"))
+        role.setSelection(if(p.getString("syncRole","master")=="child") 1 else 0)
+        root.addView(role)
+        val endpoint=field("Google Apps ScriptのウェブアプリURL","syncEndpoint")
+        val key=field("同期グループキー（親機・子機で共通）","syncKey")
+        val url1=field("1つ目に開くURL（親機で編集）","url1")
+        val url2=field("2つ目に開くURL（親機で編集）","url2")
+        val time=field("この端末の毎日の実行時刻（HH:mm）","time")
+        val syncStatus=TextView(this).apply { textSize=13f; setPadding(0,8,0,8) }
+        root.addView(syncStatus)
+        fun isMaster()=role.selectedItemPosition==0
+        fun updateRole() {
+            url1.isEnabled=isMaster(); url2.isEnabled=isMaster()
+            syncStatus.text=if(isMaster()) "親機：URLを編集して子機へ配信します" else "子機：URLは親機から受信します。実行時刻はこの端末だけの設定です"
+        }
+        role.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent:android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent:android.widget.AdapterView<*>?,view:android.view.View?,position:Int,id:Long) { updateRole() }
+        }
+        updateRole()
 
-        fun field(hint: String, key: String): EditText {
-            val e = EditText(this).apply {
-                this.hint = hint
-                setText(p.getString(key, ""))
-                setSingleLine(true)
+        fun saveLocal():Boolean {
+            val runTime=time.text.toString().trim()
+            if(!Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(runTime)) {
+                Toast.makeText(this,"実行時刻はHH:mmで入力してください",Toast.LENGTH_LONG).show(); return false
             }
-            root.addView(e)
-            return e
-        }
-
-        root.addView(TextView(this).apply {
-            text = "毎日の自動実行設定"
-            textSize = 22f
-        })
-
-        val url1 = field("1つ目に開くURL", "url1")
-        val url2 = field("2つ目に開くURL", "url2")
-        val time = field("毎日の実行時刻（HH:mm）", "time")
-
-        root.addView(TextView(this).apply {
-            text = "実行結果"
-            textSize = 20f
-            setPadding(0, 20, 0, 0)
-        })
-        val status = TextView(this).apply {
-            textSize = 14f
-            setPadding(0, 12, 0, 12)
-        }
-        val resultView = TextView(this).apply {
-            textSize = 14f
-            setPadding(0, 8, 0, 16)
-        }
-        root.addView(status)
-        root.addView(resultView)
-
-        fun refreshResults() {
-            status.text = "前回の結果: " + (p.getString("lastResult", "まだ実行していません") ?: "") +
-                "\n状態: " + (p.getString("phase", "待機中") ?: "待機中")
-            resultView.text = "1つ目: " + (p.getString("result1", "未実行") ?: "未実行") +
-                "\n2つ目: " + (p.getString("result2", "未実行") ?: "未実行") +
-                "\n\n実行ログ:\n" + (p.getString("eventLog", "まだログはありません") ?: "")
-        }
-        refreshResults()
-
-        fun validateAndSave(): Boolean {
-            val first = url1.text.toString().trim()
-            val second = url2.text.toString().trim()
-            val runTime = time.text.toString().trim()
-            val validTime = Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(runTime)
-            if (first.isBlank() || second.isBlank() || !validTime) {
-                Toast.makeText(this, "2つのURLと実行時刻（HH:mm）を確認してください", Toast.LENGTH_LONG).show()
-                return false
+            val ep=endpoint.text.toString().trim()
+            val groupKey=key.text.toString().trim()
+            if(ep.isBlank() || groupKey.isBlank()) {
+                Toast.makeText(this,"同期URLとグループキーを入力してください",Toast.LENGTH_LONG).show(); return false
             }
-            p.edit()
-                .putString("url1", first)
-                .putString("url2", second)
-                .putString("time", runTime)
-                // タップ文字列と判定文言はアプリ内の固定値。ユーザー入力は不要。
-                .putString("tap1", "TikTok Liteをダウンロード/開く")
-                .putString("tap2", "今すぐ参加")
-                .remove("done1")
-                .remove("done2")
+            if(isMaster() && (url1.text.toString().trim().isBlank() || url2.text.toString().trim().isBlank())) {
+                Toast.makeText(this,"親機の2つのURLを入力してください",Toast.LENGTH_LONG).show(); return false
+            }
+            p.edit().putString("syncRole",if(isMaster()) "master" else "child")
+                .putString("syncEndpoint",ep).putString("syncKey",groupKey).putString("time",runTime)
+                .putString("tap1","TikTok Liteをダウンロード/開く").putString("tap2","今すぐ参加")
                 .apply()
+            if(isMaster()) p.edit().putString("url1",url1.text.toString().trim()).putString("url2",url2.text.toString().trim()).apply()
             return true
         }
 
         root.addView(Button(this).apply {
-            text = "設定を保存して毎日予約"
+            text="設定を保存して同期"
             setOnClickListener {
-                if (validateAndSave()) {
-                    Scheduler.scheduleNext(this@MainActivity)
-                    Toast.makeText(this@MainActivity, "設定を保存し、毎日の予約を登録しました", Toast.LENGTH_LONG).show()
+                if(!saveLocal()) return@setOnClickListener
+                SyncClient.sync(this@MainActivity) { result ->
+                    syncStatus.text=result.message
+                    if(result.ok) {
+                        Scheduler.scheduleNext(this@MainActivity)
+                        Toast.makeText(this@MainActivity,result.message+"。毎日の予約を登録しました",Toast.LENGTH_LONG).show()
+                    } else Toast.makeText(this@MainActivity,result.message,Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+        root.addView(Button(this).apply {
+            text="今すぐ同期"
+            setOnClickListener {
+                if(!saveLocal()) return@setOnClickListener
+                SyncClient.sync(this@MainActivity) { result ->
+                    syncStatus.text=result.message
+                    Toast.makeText(this@MainActivity,result.message,Toast.LENGTH_LONG).show()
                 }
             }
         })
 
+        val status=TextView(this).apply { textSize=14f; setPadding(0,20,0,8) }
+        val resultView=TextView(this).apply { textSize=13f; setPadding(0,8,0,16) }
+        root.addView(TextView(this).apply { text="実行結果"; textSize=20f })
+        root.addView(status); root.addView(resultView)
+        fun refreshResults() {
+            status.text="前回の結果: "+(p.getString("lastResult","まだ実行していません")?:"")+
+                "\n状態: "+(p.getString("phase","待機中")?:"待機中")+
+                "\n最終同期: "+(p.getString("lastSyncAt","未同期")?:"未同期")
+            resultView.text="1つ目: "+(p.getString("result1","未実行")?:"未実行")+
+                "\n2つ目: "+(p.getString("result2","未実行")?:"未実行")+
+                "\n\n実行ログ:\n"+(p.getString("eventLog","まだログはありません")?:"")
+        }
+        refreshResults()
+        root.addView(Button(this).apply { text="自動操作サービスの設定を開く"; setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } })
         root.addView(Button(this).apply {
-            text = "自動操作サービスの設定を開く"
+            text="今すぐテスト実行"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-        })
-
-        root.addView(Button(this).apply {
-            text = "今すぐテスト実行"
-            setOnClickListener {
-                if (validateAndSave()) {
-                    startActivity(Intent(this@MainActivity, AutomationActivity::class.java))
+                if(saveLocal()) {
+                    if(p.getString("syncRole","master")=="child") {
+                        SyncClient.sync(this@MainActivity) { result ->
+                            syncStatus.text=result.message
+                            if(result.ok) startActivity(Intent(this@MainActivity,AutomationActivity::class.java))
+                            else Toast.makeText(this@MainActivity,result.message,Toast.LENGTH_LONG).show()
+                        }
+                    } else startActivity(Intent(this@MainActivity,AutomationActivity::class.java))
                 }
             }
         })
-
-        root.addView(Button(this).apply {
-            text = "実行結果を更新"
-            setOnClickListener { refreshResults() }
-        })
-
+        root.addView(Button(this).apply { text="実行結果を更新"; setOnClickListener { refreshResults() } })
         setContentView(ScrollView(this).apply { addView(root) })
+
+        if(p.getString("syncRole","master")=="child" && p.getString("syncEndpoint","")?.isNotBlank()==true) {
+            SyncClient.sync(this) { result -> syncStatus.text=result.message }
+        }
     }
 }
