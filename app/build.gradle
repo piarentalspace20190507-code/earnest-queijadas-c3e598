@@ -17,7 +17,7 @@ android {
             storeFile rootProject.file("autotask-debug.keystore")
             storePassword "autotask-debug-store"
             keyAlias "autotask"
-            keyPassword "autotask-debug-key"
+            keyPassword "autotask-debug-store"
         }
     }
     buildTypes {
