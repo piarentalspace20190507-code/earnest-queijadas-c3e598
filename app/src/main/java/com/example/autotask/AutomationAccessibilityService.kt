@@ -15,6 +15,7 @@ class AutomationAccessibilityService: AccessibilityService() {
     private val handler=Handler(Looper.getMainLooper())
     private var lastActionAt=0L
     private var timeoutKey=""
+    private val timeoutTasks=mutableMapOf<Int,Runnable>()
     private var runWake:PowerManager.WakeLock?=null
     private var screenWake:PowerManager.WakeLock?=null
 
@@ -36,7 +37,7 @@ class AutomationAccessibilityService: AccessibilityService() {
             val key=step.toString()+":"+phase
             if(timeoutKey!=key) {
                 timeoutKey=key
-                handler.postDelayed({ checkTimeout(step,phase) },180000)
+                scheduleTimeout(step,phase)
                 if(runWake==null || runWake?.isHeld!=true) {
                     val pm=getSystemService(POWER_SERVICE) as PowerManager
                     runWake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AutoTask:Accessibility").also { it.acquire(10*60*1000L) }
@@ -59,9 +60,11 @@ class AutomationAccessibilityService: AccessibilityService() {
             if(clicked) {
                 prefs.edit().putString("phase","WAIT_DONE").apply()
                 Log.i("AutoTask","Tapped target text for step $step")
-                handler.postDelayed({ checkTimeout(step,"WAIT_DONE") },180000)
+                scheduleTimeout(step,"WAIT_DONE")
             }
         } else if(phase=="WAIT_DONE") {
+            timeoutTasks[step]?.let { handler.removeCallbacks(it) }
+            timeoutTasks.remove(step)
             prefs.edit().putString("phase","STEP_DONE").apply()
             Log.i("AutoTask","Completion text detected for step $step")
             recordStepResult(step,"成功","完了文言を検出")
@@ -94,6 +97,8 @@ class AutomationAccessibilityService: AccessibilityService() {
             },1800)
             return
         }
+        timeoutTasks[step]?.let { handler.removeCallbacks(it) }
+        timeoutTasks.remove(step)
         val detail=if(phrase=="不明なエラー") "再試行上限到達: "+phrase else "失敗文言を検出: "+phrase
         recordStepResult(step,"失敗",detail)
         appendLog(step.toString()+"件目: "+detail+"。次のURLへ進みます")
@@ -188,7 +193,7 @@ class AutomationAccessibilityService: AccessibilityService() {
             startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             p.edit().putString("phase","WAIT_TAP").apply()
             appendLog(step.toString()+"件目のURLを開きました")
-            handler.postDelayed({ checkTimeout(step,"WAIT_TAP") },180000)
+            scheduleTimeout(step,"WAIT_TAP")
         } catch(e:Exception) {
             recordStepResult(step,"失敗","ブラウザ起動失敗: "+e.message)
             if(step==1) { p.edit().putString("phase","CLEANUP_TIKTOK").apply(); handler.postDelayed({ stopTikTokAndOpenSecond() },500) }
@@ -196,6 +201,12 @@ class AutomationAccessibilityService: AccessibilityService() {
         }
     }
 
+    private fun scheduleTimeout(step:Int, expected:String) {
+        timeoutTasks[step]?.let { handler.removeCallbacks(it) }
+        val task=Runnable { timeoutTasks.remove(step); checkTimeout(step,expected) }
+        timeoutTasks[step]=task
+        handler.postDelayed(task,180000)
+    }
     private fun checkTimeout(step:Int, expected:String) {
         val p=getSharedPreferences("task",0)
         if(p.getBoolean("running",false) && p.getInt("step",1)==step && p.getString("phase","")==expected) {
@@ -207,6 +218,8 @@ class AutomationAccessibilityService: AccessibilityService() {
 
     private fun finishRun(message:String) {
         val p=getSharedPreferences("task",0)
+        timeoutTasks.values.forEach { handler.removeCallbacks(it) }
+        timeoutTasks.clear()
         appendLog("実行終了: "+message)
         p.edit().putBoolean("running",false).putString("phase","FINISHED")
             .putString("lastResult",message).putString("finished",System.currentTimeMillis().toString()).apply()
