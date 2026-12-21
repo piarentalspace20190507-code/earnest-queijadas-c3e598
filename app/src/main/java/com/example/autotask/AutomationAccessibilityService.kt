@@ -6,6 +6,7 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.util.Log
@@ -13,14 +14,30 @@ import android.util.Log
 class AutomationAccessibilityService: AccessibilityService() {
     private val handler=Handler(Looper.getMainLooper())
     private var lastActionAt=0L
+    private var timeoutKey=""
+    private var runWake:PowerManager.WakeLock?=null
 
-    override fun onServiceConnected() { super.onServiceConnected(); Log.i("AutoTask","Accessibility connected") }
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        Log.i("AutoTask","Accessibility connected")
+    }
 
     override fun onAccessibilityEvent(event:AccessibilityEvent?) {
         val prefs=getSharedPreferences("task",0)
         if(!prefs.getBoolean("running",false)) return
         val phase=prefs.getString("phase","") ?: ""
         val step=prefs.getInt("step",1)
+        if(phase=="WAIT_TAP" || phase=="WAIT_DONE") {
+            val key=step.toString()+":"+phase
+            if(timeoutKey!=key) {
+                timeoutKey=key
+                handler.postDelayed({ checkTimeout(step,phase) },180000)
+                if(runWake==null || runWake?.isHeld!=true) {
+                    val pm=getSystemService(POWER_SERVICE) as PowerManager
+                    runWake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AutoTask:Accessibility").also { it.acquire(10*60*1000L) }
+                }
+            }
+        }
         val tapKey=if(step==1) "tap1" else "tap2"
         val doneKey=if(step==1) "done1" else "done2"
         val target=prefs.getString(if(phase=="WAIT_TAP") tapKey else doneKey,"") ?: ""
