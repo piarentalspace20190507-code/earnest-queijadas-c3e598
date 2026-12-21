@@ -30,7 +30,9 @@ class AutomationActivity: Activity() {
         val pm=getSystemService(POWER_SERVICE) as PowerManager
         wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AutoTask:Run").also { it.acquire(10*60*1000L) }
         prefs.edit().putBoolean("running",true).putInt("step",1).putString("phase","WAIT_WIFI")
-            .putString("started",System.currentTimeMillis().toString()).apply()
+            .putString("started",System.currentTimeMillis().toString())
+            .putString("result1","実行中").putString("result2","待機中")
+            .putString("eventLog","").putInt("retry1",0).putInt("retry2",0).apply()
         val wifi=getSystemService(WIFI_SERVICE) as WifiManager
         if(!wifi.isWifiEnabled) {
             status.text="Wi-Fiを有効化して接続を待っています…"
