@@ -41,12 +41,35 @@ class AutomationActivity: Activity() {
         waitForWifi()
     }
 
-    private fun waitForWifi() {
-        val wifi=getSystemService(WIFI_SERVICE) as WifiManager
+    private fun isWifiConnected(): Boolean {
+        val wifi = getSystemService(WIFI_SERVICE) as WifiManager
+        if (!wifi.isWifiEnabled) return false
+
+        // Android 10ではWifiInfoのnetworkId/supplicantStateだけだと、
+        // 実際に接続済みでも機種や権限状態により未接続と誤判定することがある。
+        // ConnectivityManagerの稼働中ネットワーク情報を優先して確認する。
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val networks = try { cm.allNetworks.toList() } catch (_: Exception) { emptyList() }
+        val wifiNetworkActive = networks.any { network ->
+            try {
+                cm.getNetworkCapabilities(network)
+                    ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+            } catch (_: Exception) { false }
+        }
+        if (wifiNetworkActive) return true
+
+        // 端末差へのフォールバック
         @Suppress("DEPRECATION")
-        val connected=wifi.isWifiEnabled && wifi.connectionInfo.networkId!=-1 &&
-            wifi.connectionInfo.supplicantState==android.net.wifi.SupplicantState.COMPLETED
-        if(connected) {
+        return try {
+            val info = wifi.connectionInfo
+            info != null &&
+                info.networkId != -1 &&
+                info.supplicantState == android.net.wifi.SupplicantState.COMPLETED
+        } catch (_: Exception) { false }
+    }
+
+    private fun waitForWifi() {
+        if (isWifiConnected()) {
             getSharedPreferences("task",0).edit().putString("phase","WAIT_TAP").apply()
             status.text="Wi-Fi接続を確認しました。1つ目のリンクを開きます。"
             openCurrentUrl()
