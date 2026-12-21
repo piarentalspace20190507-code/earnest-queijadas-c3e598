@@ -16,6 +16,7 @@ class AutomationAccessibilityService: AccessibilityService() {
     private var lastActionAt=0L
     private var timeoutKey=""
     private var runWake:PowerManager.WakeLock?=null
+    private var screenWake:PowerManager.WakeLock?=null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -35,6 +36,8 @@ class AutomationAccessibilityService: AccessibilityService() {
                 if(runWake==null || runWake?.isHeld!=true) {
                     val pm=getSystemService(POWER_SERVICE) as PowerManager
                     runWake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AutoTask:Accessibility").also { it.acquire(10*60*1000L) }
+                    @Suppress("DEPRECATION")
+                    screenWake=pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,"AutoTask:Screen").also { it.acquire(10*60*1000L) }
                 }
             }
         }
