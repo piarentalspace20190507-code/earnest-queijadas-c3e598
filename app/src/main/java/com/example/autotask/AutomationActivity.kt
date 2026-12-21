@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.wifi.WifiManager
 import android.os.Bundle
+import android.app.KeyguardManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -21,6 +22,10 @@ class AutomationActivity: Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         status=TextView(this).apply { textSize=18f; setPadding(32,32,32,32); text="Wi-Fi接続を確認しています…" }
         setContentView(status)
+        if(android.os.Build.VERSION.SDK_INT>=26) {
+            val keyguard=getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+            if(keyguard.isKeyguardLocked) keyguard.requestDismissKeyguard(this,null)
+        }
         val prefs=getSharedPreferences("task",0)
         val pm=getSystemService(POWER_SERVICE) as PowerManager
         wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AutoTask:Run").also { it.acquire(10*60*1000L) }
