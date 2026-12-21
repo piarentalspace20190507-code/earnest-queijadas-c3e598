@@ -27,6 +27,10 @@ class AutomationAccessibilityService: AccessibilityService() {
         val prefs=getSharedPreferences("task",0)
         if(!prefs.getBoolean("running",false)) return
         val phase=prefs.getString("phase","") ?: ""
+        if(phase=="ERROR") {
+            finishRun(prefs.getString("lastResult","処理失敗") ?: "処理失敗")
+            return
+        }
         val step=prefs.getInt("step",1)
         if(phase=="WAIT_TAP" || phase=="WAIT_DONE") {
             val key=step.toString()+":"+phase
