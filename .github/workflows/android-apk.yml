@@ -1,4 +1,5 @@
 name: Android APK
+# Stable signing key is cached across builds; APK artifact keeps the Android10 filename.
 on:
   workflow_dispatch:
   push:
