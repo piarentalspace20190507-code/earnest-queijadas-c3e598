@@ -113,10 +113,9 @@ class AutomationAccessibilityService: AccessibilityService() {
         recordStepResult(step,"失敗",detail)
         appendLog(step.toString()+"件目: "+detail+"。次のURLへ進みます")
         if(step==1) {
-            p.edit().putString("phase","CLEANUP_TIKTOK")
-                .putString("activePackage",detectedPackage ?: p.getString("activePackage",""))
-                .apply()
-            handler.postDelayed({ stopTikTokAndOpenSecond() },500)
+            // 1件目と2件目の間では対象アプリを強制停止せず、そのまま2件目へ進む。
+            p.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
+            handler.postDelayed({ openUrl(2) },800)
         } else finishRun(buildRunSummary())
     }
 
@@ -242,8 +241,9 @@ class AutomationAccessibilityService: AccessibilityService() {
             recordStepResult(step,"成功","判定時間内に失敗文言なし")
             appendLog(step.toString()+"件目: 失敗文言が出なかったため正常終了と判定")
             if(step==1) {
-                p.edit().putString("phase","CLEANUP_TIKTOK").apply()
-                handler.postDelayed({ stopTikTokAndOpenSecond() },500)
+                // 正常終了時も強制停止を挟まず2件目へ進む。
+                p.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
+                handler.postDelayed({ openUrl(2) },800)
             } else finishRun(buildRunSummary())
             return
         }
@@ -252,9 +252,9 @@ class AutomationAccessibilityService: AccessibilityService() {
         recordStepResult(step,"失敗",detail)
         appendLog(step.toString()+"件目: "+detail)
         if(step==1) {
-            appendLog("1件目の判定時間を超過したため、2件目へ進みます")
-            p.edit().putString("phase","CLEANUP_TIKTOK").apply()
-            handler.postDelayed({ stopTikTokAndOpenSecond() },500)
+            appendLog("1件目の判定時間を超過したため、強制停止せず2件目へ進みます")
+            p.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
+            handler.postDelayed({ openUrl(2) },800)
         } else finishRun(buildRunSummary())
     }
 
