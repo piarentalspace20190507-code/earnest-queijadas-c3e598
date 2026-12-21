@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES"/>
     <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="定時自動実行">
         <activity android:name=".AutomationActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true"/>
         <activity android:name=".MainActivity" android:exported="true">
