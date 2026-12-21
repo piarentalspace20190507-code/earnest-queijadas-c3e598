@@ -64,8 +64,9 @@ class AutomationAccessibilityService: AccessibilityService() {
             prefs.edit().putString("phase","STEP_DONE").apply()
             Log.i("AutoTask","Completion text detected for step $step")
             if(step==1) {
-                prefs.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
-                handler.postDelayed({ openUrl(2) },1200)
+                // 1件目の完了後、TikTok Liteをバックグラウンド終了してから2件目へ進む。
+                prefs.edit().putString("phase","CLEANUP_TIKTOK").apply()
+                handler.postDelayed({ stopTikTokAndOpenSecond() },500)
             } else finishRun("2件とも完了文言を検出")
         }
     }
@@ -88,6 +89,45 @@ class AutomationAccessibilityService: AccessibilityService() {
             current=current.parent
         }
         return false
+    }
+
+    private fun stopTikTokAndOpenSecond() {
+        val p=getSharedPreferences("task",0)
+        if(!p.getBoolean("running",false) || p.getString("phase","")!="CLEANUP_TIKTOK") return
+
+        // まずホームへ戻し、TikTok Liteを前面アプリではなくバックグラウンドにする。
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        handler.postDelayed({
+            try {
+                val pm=getSystemService(POWER_SERVICE) as PowerManager
+                val packageManager=packageManager
+                @Suppress("DEPRECATION")
+                val apps=packageManager.getInstalledApplications(0)
+                val tiktokPackages=apps.filter { app ->
+                    val packageName=app.packageName.lowercase()
+                    val label=packageManager.getApplicationLabel(app).toString().lowercase()
+                    packageName.contains("musically") || label.contains("tiktok")
+                }.map { it.packageName }.distinct()
+
+                val activityManager=getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+                tiktokPackages.forEach { packageName ->
+                    try {
+                        activityManager.killBackgroundProcesses(packageName)
+                        Log.i("AutoTask","Requested background process stop: $packageName")
+                    } catch(e:Exception) {
+                        Log.w("AutoTask","Could not stop $packageName",e)
+                    }
+                }
+            } catch(e:Exception) {
+                Log.w("AutoTask","TikTok Lite cleanup failed",e)
+            }
+
+            // 終了要求の後に2件目のURLを開く。
+            if(p.getBoolean("running",false) && p.getString("phase","")=="CLEANUP_TIKTOK") {
+                p.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
+                handler.postDelayed({ openUrl(2) },1200)
+            }
+        },1500)
     }
 
     private fun openUrl(step:Int) {
