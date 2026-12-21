@@ -47,32 +47,21 @@ class AutomationAccessibilityService: AccessibilityService() {
             }
         }
         if(phase=="WAIT_TAP" || phase=="WAIT_DONE") { val errorText=findAnyError(rootInActiveWindow ?: return); if(errorText!=null) { handleRecognizedError(step,errorText); return } }
+        // 完了判定用の入力欄は設けず、固定の失敗文言を監視する。
+        // WAIT_DONE中は失敗文言が出れば上の判定で処理し、一定時間何も出なければ正常終了とする。
+        if(phase=="WAIT_DONE") return
         val tapKey=if(step==1) "tap1" else "tap2"
-        val doneKey=if(step==1) "done1" else "done2"
-        val target=prefs.getString(if(phase=="WAIT_TAP") tapKey else doneKey,"") ?: ""
+        val target=prefs.getString(tapKey,"") ?: ""
         if(target.isBlank()) return
         val root=rootInActiveWindow ?: return
         val node=findText(root,target) ?: return
-        if(phase=="WAIT_TAP") {
-            if(System.currentTimeMillis()-lastActionAt<1800) return
-            lastActionAt=System.currentTimeMillis()
-            val clicked=clickNode(node)
-            if(clicked) {
-                prefs.edit().putString("phase","WAIT_DONE").apply()
-                Log.i("AutoTask","Tapped target text for step $step")
-                scheduleTimeout(step,"WAIT_DONE")
-            }
-        } else if(phase=="WAIT_DONE") {
-            timeoutTasks[step]?.let { handler.removeCallbacks(it) }
-            timeoutTasks.remove(step)
-            prefs.edit().putString("phase","STEP_DONE").apply()
-            Log.i("AutoTask","Completion text detected for step $step")
-            recordStepResult(step,"成功","完了文言を検出")
-            if(step==1) {
-                // 1件目の完了後、TikTok Liteをバックグラウンド終了してから2件目へ進む。
-                prefs.edit().putString("phase","CLEANUP_TIKTOK").apply()
-                handler.postDelayed({ stopTikTokAndOpenSecond() },500)
-            } else finishRun(buildRunSummary())
+        if(System.currentTimeMillis()-lastActionAt<1800) return
+        lastActionAt=System.currentTimeMillis()
+        val clicked=clickNode(node)
+        if(clicked) {
+            prefs.edit().putString("phase","WAIT_DONE").apply()
+            Log.i("AutoTask","Tapped target text for step $step")
+            scheduleTimeout(step,"WAIT_DONE")
         }
     }
 
@@ -209,18 +198,27 @@ class AutomationAccessibilityService: AccessibilityService() {
     }
     private fun checkTimeout(step:Int, expected:String) {
         val p=getSharedPreferences("task",0)
-        if(p.getBoolean("running",false) && p.getInt("step",1)==step && p.getString("phase","")==expected) {
-            val detail = "タイムアウト: " + expected
-            recordStepResult(step,"失敗",detail)
-            appendLog(step.toString()+"件目: "+detail)
+        if(!p.getBoolean("running",false) || p.getInt("step",1)!=step || p.getString("phase","")!=expected) return
+
+        if(expected=="WAIT_DONE") {
+            // 固定の失敗文言が検出されないまま判定時間を終えた場合は正常終了扱い。
+            recordStepResult(step,"成功","判定時間内に失敗文言なし")
+            appendLog(step.toString()+"件目: 失敗文言が出なかったため正常終了と判定")
             if(step==1) {
-                appendLog("1件目の判定時間を超過したため、2件目へ進みます")
                 p.edit().putString("phase","CLEANUP_TIKTOK").apply()
                 handler.postDelayed({ stopTikTokAndOpenSecond() },500)
-            } else {
-                finishRun(buildRunSummary())
-            }
+            } else finishRun(buildRunSummary())
+            return
         }
+
+        val detail="タイムアウト: "+expected
+        recordStepResult(step,"失敗",detail)
+        appendLog(step.toString()+"件目: "+detail)
+        if(step==1) {
+            appendLog("1件目の判定時間を超過したため、2件目へ進みます")
+            p.edit().putString("phase","CLEANUP_TIKTOK").apply()
+            handler.postDelayed({ stopTikTokAndOpenSecond() },500)
+        } else finishRun(buildRunSummary())
     }
 
     private fun finishRun(message:String) {
