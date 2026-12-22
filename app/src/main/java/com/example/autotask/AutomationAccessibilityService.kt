@@ -3,6 +3,7 @@ package com.example.autotask
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -25,6 +26,9 @@ class AutomationAccessibilityService: AccessibilityService() {
     private var runWake:PowerManager.WakeLock?=null
     private var screenWake:PowerManager.WakeLock?=null
     private var monitorTask:Runnable?=null
+    private var wifiControlTask:Runnable?=null
+    private var wifiPanelOpened=false
+    private var internetPanelOpened=false
     private val japaneseOcr by lazy { TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()) }
     @Volatile private var ocrInFlight=false
 
@@ -37,6 +41,10 @@ class AutomationAccessibilityService: AccessibilityService() {
         val prefs=getSharedPreferences("task",0)
         if(!prefs.getBoolean("running",false)) return
         val phase=prefs.getString("phase","") ?: ""
+        if(phase=="WAIT_WIFI" || phase=="WIFI_OFF") {
+            startWifiControl(phase=="WAIT_WIFI")
+            return
+        }
         if(phase=="WAIT_DONE") {
             event?.packageName?.toString()?.takeIf { it.isNotBlank() }?.let {
                 prefs.edit().putString("activePackage",it).apply()
@@ -425,10 +433,87 @@ class AutomationAccessibilityService: AccessibilityService() {
         performGlobalAction(GLOBAL_ACTION_HOME)
         val message=p.getString("pendingFinishMessage","実行終了") ?: "実行終了"
         appendLog("TikTok Liteのタスク終了操作を完了しました")
+        p.edit().putString("phase","WIFI_OFF").apply()
+        startWifiControl(false)
+    }
+
+    private fun finalizeRunAfterWifiOff() {
+        val p=getSharedPreferences("task",0)
+        if (p.getString("phase","")!="WIFI_OFF") return
+        val message=p.getString("pendingFinishMessage","実行終了") ?: "実行終了"
         p.edit().putBoolean("running",false).putString("phase","FINISHED")
             .putString("lastResult",message).putString("finished",System.currentTimeMillis().toString()).apply()
-        appendLog("実行終了: "+message)
+        appendLog("Wi-FiをOFFにして実行終了: "+message)
         Log.i("AutoTask","Run finished: $message")
+    }
+
+    // Wi-FiはAndroid標準のクイック設定UIから操作する。状態確認はWifiManagerで行い、
+    // 表示中のスイッチ／タイルだけをAccessibility経由で押す（座標タップはしない）。
+    private fun startWifiControl(enable:Boolean) {
+        if(wifiControlTask!=null) return
+        wifiPanelOpened=false
+        internetPanelOpened=false
+        val task=object:Runnable {
+            override fun run() {
+                val p=getSharedPreferences("task",0)
+                val expected=if(enable) "WAIT_WIFI" else "WIFI_OFF"
+                if(!p.getBoolean("running",false) || p.getString("phase","")!=expected) {
+                    wifiControlTask=null
+                    return
+                }
+                val wifi=try { applicationContext.getSystemService(WIFI_SERVICE) as WifiManager } catch(_:Exception) { null }
+                if(wifi==null) {
+                    appendLog("Wi-Fi状態を取得できません")
+                    wifiControlTask=null
+                    return
+                }
+                if(wifi.isWifiEnabled==enable) {
+                    wifiControlTask=null
+                    if(wifiPanelOpened) performGlobalAction(GLOBAL_ACTION_BACK)
+                    if(!enable) finalizeRunAfterWifiOff()
+                    else appendLog("Wi-FiがONです。接続を待ちます")
+                    return
+                }
+                val root=try { rootInActiveWindow } catch(_:Exception) { null }
+                val wifiNode=findWifiControlNode(root)
+                if(wifiNode!=null) {
+                    if(clickNode(wifiNode)) {
+                        appendLog(if(enable) "クイック設定からWi-FiをONにします" else "クイック設定からWi-FiをOFFにします")
+                    }
+                } else {
+                    val internet=findAnyText(root,"インターネット","Internet")
+                    if(internet!=null && !internetPanelOpened) {
+                        if(clickNode(internet)) internetPanelOpened=true
+                    } else if(!wifiPanelOpened) {
+                        performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+                        wifiPanelOpened=true
+                    }
+                }
+                handler.postDelayed(this,900)
+            }
+        }
+        wifiControlTask=task
+        handler.post(task)
+    }
+
+    private fun findWifiControlNode(root:AccessibilityNodeInfo?):AccessibilityNodeInfo? {
+        if(root==null) return null
+        val label=((root.text?.toString() ?: "")+" "+(root.contentDescription?.toString() ?: ""))
+            .replace("‑","-").lowercase()
+        if(label.contains("wi-fi") || label.contains("wifi") || label.contains("ワイファイ")) {
+            var node:AccessibilityNodeInfo?=root
+            while(node!=null) {
+                val cls=node.className?.toString() ?: ""
+                if(node.isClickable || cls.contains("Switch",true) || cls.contains("Toggle",true)) return node
+                node=node.parent
+            }
+        }
+        for(i in 0 until root.childCount) {
+            val child=try { root.getChild(i) } catch(_:Exception) { null } ?: continue
+            val found=findWifiControlNode(child)
+            if(found!=null) return found
+        }
+        return null
     }
 
     override fun onInterrupt() {}
