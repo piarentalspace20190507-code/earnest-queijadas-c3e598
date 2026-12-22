@@ -29,10 +29,16 @@ class AutomationActivity: Activity() {
         val prefs=getSharedPreferences("task",0)
         val pm=getSystemService(POWER_SERVICE) as PowerManager
         wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AutoTask:Run").also { it.acquire(10*60*1000L) }
-        prefs.edit().putBoolean("running",true).putInt("step",1).putString("phase","WAIT_WIFI")
+        val runEdit=prefs.edit().putBoolean("running",true).putInt("step",1).putString("phase","WAIT_WIFI")
             .putString("started",System.currentTimeMillis().toString())
             .putString("result1","実行中").putString("result2","待機中")
-            .putString("eventLog","").putInt("retry1",0).putInt("retry2",0).apply()
+            .putString("eventLog","").putInt("retry1",0).putInt("retry2",0)
+        val phraseKeys=listOf("invite_failed_full","invite_failed","invite_failure","unknown_error","once_per_day","your_account","cannot_join")
+        for(step in 1..2) {
+            runEdit.putInt("resultCount"+step,0).putInt("successCount"+step,0).putInt("failureCount"+step,0)
+            phraseKeys.forEach { runEdit.putInt("phraseCount"+step+"_"+it,0) }
+        }
+        runEdit.apply()
         val wifi=getSystemService(WIFI_SERVICE) as WifiManager
         if(!wifi.isWifiEnabled) {
             status.text="Wi-Fiを有効化して接続を待っています…"
