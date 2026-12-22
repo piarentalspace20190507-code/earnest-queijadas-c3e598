@@ -13,7 +13,7 @@ import android.util.Log
 import android.graphics.Bitmap
 import android.os.Build
 import android.view.Display
-import android.view.accessibility.AccessibilityService.ScreenshotResult
+import android.accessibilityservice.AccessibilityService.ScreenshotResult
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
