@@ -130,6 +130,30 @@ class AutomationAccessibilityService: AccessibilityService() {
         return phrases.firstOrNull { combined.contains(it) || compact.contains(it.replace(Regex("\\s+"),"")) }
     }
 
+    private fun findAnySuccess(root:AccessibilityNodeInfo?, event:AccessibilityEvent?):String? {
+        val phrases=listOf("成功しました","手伝いました")
+        val visible=StringBuilder()
+        event?.text?.forEach { visible.append(it).append(" ") }
+        try { event?.contentDescription?.let { visible.append(it).append(" ") } } catch(_:Exception) {}
+        try { collectVisibleText(event?.source,visible) } catch(_:Exception) {}
+        try { collectVisibleText(root,visible) } catch(_:Exception) {}
+        val combined=visible.toString().replace(Regex("\\s+")," ")
+        val compact=combined.replace(Regex("\\s+"),"")
+        return phrases.firstOrNull { combined.contains(it) || compact.contains(it) }
+    }
+
+    private fun handleRecognizedSuccess(step:Int, phrase:String) {
+        val p=getSharedPreferences("task",0)
+        timeoutTasks[step]?.let { handler.removeCallbacks(it) }
+        timeoutTasks.remove(step)
+        recordStepResult(step,"成功","成功文言を検出: "+phrase)
+        val key=if(phrase=="成功しました") "success_phrase_completed" else "success_phrase_helped"
+        val countKey="phraseCount"+step+"_"+key
+        p.edit().putInt(countKey,p.getInt(countKey,0)+1).apply()
+        appendLog(step.toString()+"件目: 成功文言を検出: "+phrase)
+        if(step==1) advanceToSecond("1件目は成功") else finishRun(buildRunSummary())
+    }
+
     private fun handleRecognizedError(step:Int, phrase:String, detectedPackage:String?) {
         val p=getSharedPreferences("task",0)
         val retryKey="retry"+step
@@ -169,6 +193,8 @@ class AutomationAccessibilityService: AccessibilityService() {
     }
 
     private fun phraseKey(phrase:String):String = when(phrase) {
+        "成功しました" -> "success_phrase_completed"
+        "手伝いました" -> "success_phrase_helped"
         "招待に失敗しました" -> "invite_failed_full"
         "招待に失敗" -> "invite_failed"
         "招待失敗" -> "invite_failure"
@@ -199,6 +225,8 @@ class AutomationAccessibilityService: AccessibilityService() {
         val p=getSharedPreferences("task",0)
         fun urlSummary(step:Int):String {
             val phrases=listOf(
+                "成功しました" to "success_phrase_completed",
+                "手伝いました" to "success_phrase_helped",
                 "招待に失敗しました" to "invite_failed_full",
                 "招待に失敗" to "invite_failed",
                 "招待失敗" to "invite_failure",
