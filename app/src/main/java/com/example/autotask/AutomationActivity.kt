@@ -35,7 +35,7 @@ class AutomationActivity: Activity() {
             .putString("eventLog","").putInt("retry1",0).putInt("retry2",0)
         val phraseKeys=listOf("invite_failed_full","invite_failed","invite_failure","unknown_error","once_per_day","your_account","cannot_join","daily_invite_limit")
         for(step in 1..2) {
-            runEdit.putInt("resultCount"+step,0).putInt("successCount"+step,0).putInt("failureCount"+step,0)
+            runEdit.putInt("resultCount"+step,0).putInt("successCount"+step,0).putInt("failureCount"+step,0).putInt("indeterminateCount"+step,0)
             phraseKeys.forEach { runEdit.putInt("phraseCount"+step+"_"+it,0) }
         }
         runEdit.apply()
@@ -126,7 +126,7 @@ class AutomationActivity: Activity() {
             val edit=p.edit().putInt("resultCount"+step,total)
                 .putInt("indeterminateCount"+step,unknown)
                 .putString("result"+step,"判定不能: 180秒間、成功・失敗文言なし ($now)")
-                .putString("eventLog",(oldLog+"\\n"+line).trim().takeLast(5000))
+                .putString("eventLog",(oldLog+"\n"+line).trim().takeLast(5000))
             if(step==1) {
                 val url2=p.getString("url2","") ?: ""
                 if(url2.isBlank()) {
