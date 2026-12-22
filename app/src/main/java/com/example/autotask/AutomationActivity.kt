@@ -104,10 +104,42 @@ class AutomationActivity: Activity() {
         }
         try {
             startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            p.edit().putInt("step",1).putString("phase","WAIT_TAP").apply()
             handler.postDelayed({
-                val now=p.getString("phase","")
-                if(now=="WAIT_TAP") p.edit().putString("lastResult","1つ目のリンクを開きました").apply()
-            },1000)
+                // Accessibilityイベントが届かずWAIT_TAPの監視が始まらない端末でも、
+                // 1件目で停止し続けないようActivity側にも独立した遷移監視を置く。
+                if(p.getBoolean("running",false) &&
+                    p.getInt("step",1)==1 &&
+                    p.getString("phase","")=="WAIT_TAP") {
+                    val now=java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date())
+                    val total=p.getInt("resultCount1",0)+1
+                    val failed=p.getInt("failureCount1",0)+1
+                    val oldLog=p.getString("eventLog","") ?: ""
+                    val stamp=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date())
+                    val line="[$stamp] 1件目: WAIT_TAP監視タイムアウト。URL2へ自動移行します"
+                    val url2=p.getString("url2","") ?: ""
+                    if(url2.isBlank()) {
+                        p.edit().putInt("resultCount1",total).putInt("failureCount1",failed)
+                            .putString("result1","失敗: 1件目の待機タイムアウト ($now)")
+                            .putString("eventLog",(oldLog+"\\n"+line).trim().takeLast(5000))
+                            .putBoolean("running",false).putString("phase","FINISHED")
+                            .putString("lastResult","URL2未設定").apply()
+                    } else {
+                        p.edit().putInt("resultCount1",total).putInt("failureCount1",failed)
+                            .putString("result1","失敗: 1件目の待機タイムアウト ($now)")
+                            .putInt("step",2).putString("phase","WAIT_TAP")
+                            .putString("result2","実行中")
+                            .putString("eventLog",(oldLog+"\\n"+line).trim().takeLast(5000))
+                            .putString("lastResult","1件目タイムアウト。2つ目のリンクを開きます").apply()
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url2)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch(e:Exception) {
+                            p.edit().putBoolean("running",false).putString("phase","FINISHED")
+                                .putString("lastResult","2つ目のリンク起動失敗: "+e.message).apply()
+                        }
+                    }
+                }
+            },180000)
         } catch(e:Exception) {
             p.edit().putBoolean("running",false).putString("phase","ERROR").putString("lastResult","ブラウザ起動失敗: "+e.message).apply()
         }
