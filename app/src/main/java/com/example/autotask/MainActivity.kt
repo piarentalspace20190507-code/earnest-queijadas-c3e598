@@ -103,7 +103,8 @@ class MainActivity : Activity() {
                     "不明なエラー" to "unknown_error",
                     "一日一回" to "once_per_day",
                     "あなたのアカウント" to "your_account",
-                    "参加出来ません" to "cannot_join"
+                    "参加出来ません" to "cannot_join",
+                    "このイベントで招待を受けられる1日の上限数に達しました。他のイベントに参加して、報酬を獲得しよう！" to "daily_invite_limit"
                 )
                 val breakdown=phrases.mapNotNull { (label,key) ->
                     val count=p.getInt("phraseCount"+step+"_"+key,0)
