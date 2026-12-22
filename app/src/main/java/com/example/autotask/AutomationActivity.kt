@@ -2,7 +2,6 @@ package com.example.autotask
 
 import android.app.Activity
 import android.content.Intent
-import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.app.KeyguardManager
 import android.os.Handler
@@ -39,12 +38,8 @@ class AutomationActivity: Activity() {
             phraseKeys.forEach { runEdit.putInt("phraseCount"+step+"_"+it,0) }
         }
         runEdit.apply()
-        val wifi=getSystemService(WIFI_SERVICE) as WifiManager
-        if(!wifi.isWifiEnabled) {
-            status.text="Wi-Fiを有効化して接続を待っています…"
-            @Suppress("DEPRECATION")
-            wifi.isWifiEnabled=true
-        }
+        // Wi-FiはAccessibilityServiceから端末標準のクイック設定を操作する。
+        status.text="Wi-Fi接続を確認しています…"
         startedAt=System.currentTimeMillis()
         waitForWifi()
     }
