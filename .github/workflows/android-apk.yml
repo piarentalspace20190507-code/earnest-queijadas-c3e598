@@ -1,0 +1,51 @@
+name: Android APK
+# Stable signing key is cached across builds; APK artifact keeps the Android10 filename.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ android-auto-task ]
+    paths:
+      - 'app/**'
+      - '*.gradle'
+      - 'gradle.properties'
+      - '.github/workflows/android-apk.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'app/**'
+      - '*.gradle'
+      - 'gradle.properties'
+      - '.github/workflows/android-apk.yml'
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/cache@v4
+        with:
+          path: autotask-debug.keystore
+          key: autotask-debug-signing-key-v1
+      - name: Create stable debug signing key if missing
+        run: |
+          if [ ! -f autotask-debug.keystore ]; then
+            keytool -genkeypair -v -keystore autotask-debug.keystore -storepass autotask-debug-store -alias autotask -keypass autotask-debug-key -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AutoTask Debug,O=AutoTask,C=JP"
+          fi
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Build APK
+        run: |
+          gradle --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk AutoTaskAndroid10-force-stop.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoTaskAndroid10-force-stop
+          path: AutoTaskAndroid10-force-stop.apk
+          retention-days: 14
