@@ -9,6 +9,7 @@ import android.provider.Settings
 
 class MainActivity : Activity() {
     private val p by lazy { getSharedPreferences("task", Context.MODE_PRIVATE) }
+    private val syncEndpoint = "https://script.google.com/macros/s/AKfycby8048xOAhAovC_ib5utIXr-KXjli5vQ6sSwKRZ38JVAr2HkwCLj6mk4AUbRIjF8LTURQ/exec"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,7 +24,7 @@ class MainActivity : Activity() {
         role.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("親機（URLを管理）","子機（URLを自動同期）"))
         role.setSelection(if(p.getString("syncRole","master")=="child") 1 else 0)
         root.addView(role)
-        val endpoint=field("Google Apps ScriptのウェブアプリURL","syncEndpoint")
+
         val key=field("同期グループキー（親機・子機で共通）","syncKey")
         val url1=field("1つ目に開くURL（親機で編集）","url1")
         val url2=field("2つ目に開くURL（親機で編集）","url2")
@@ -32,8 +33,9 @@ class MainActivity : Activity() {
         root.addView(syncStatus)
         fun isMaster()=role.selectedItemPosition==0
         fun updateRole() {
-            url1.isEnabled=isMaster(); url2.isEnabled=isMaster()
-            syncStatus.text=if(isMaster()) "親機：URLを編集して子機へ配信します" else "子機：URLは親機から受信します。実行時刻はこの端末だけの設定です"
+            url1.visibility=if(isMaster()) android.view.View.VISIBLE else android.view.View.GONE
+            url2.visibility=if(isMaster()) android.view.View.VISIBLE else android.view.View.GONE
+            syncStatus.text=if(isMaster()) "親機：URLを編集して子機へ配信します" else "子機：URL入力は不要です。親機のURLを自動受信します。実行時刻はこの端末だけの設定です"
         }
         role.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent:android.widget.AdapterView<*>?) {}
@@ -46,16 +48,15 @@ class MainActivity : Activity() {
             if(!Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(runTime)) {
                 Toast.makeText(this,"実行時刻はHH:mmで入力してください",Toast.LENGTH_LONG).show(); return false
             }
-            val ep=endpoint.text.toString().trim()
             val groupKey=key.text.toString().trim()
-            if(ep.isBlank() || groupKey.isBlank()) {
-                Toast.makeText(this,"同期URLとグループキーを入力してください",Toast.LENGTH_LONG).show(); return false
+            if(groupKey.isBlank()) {
+                Toast.makeText(this,"同期グループキーを入力してください",Toast.LENGTH_LONG).show(); return false
             }
             if(isMaster() && (url1.text.toString().trim().isBlank() || url2.text.toString().trim().isBlank())) {
                 Toast.makeText(this,"親機の2つのURLを入力してください",Toast.LENGTH_LONG).show(); return false
             }
             p.edit().putString("syncRole",if(isMaster()) "master" else "child")
-                .putString("syncEndpoint",ep).putString("syncKey",groupKey).putString("time",runTime)
+                .putString("syncEndpoint",syncEndpoint).putString("syncKey",groupKey).putString("time",runTime)
                 .putString("tap1","TikTok Liteをダウンロード/開く").putString("tap2","今すぐ参加")
                 .apply()
             if(isMaster()) p.edit().putString("url1",url1.text.toString().trim()).putString("url2",url2.text.toString().trim()).apply()
@@ -117,7 +118,8 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply { text="実行結果を更新"; setOnClickListener { refreshResults() } })
         setContentView(ScrollView(this).apply { addView(root) })
 
-        if(p.getString("syncRole","master")=="child" && p.getString("syncEndpoint","")?.isNotBlank()==true) {
+        if(p.getString("syncRole","master")=="child") {
+            p.edit().putString("syncEndpoint",syncEndpoint).apply()
             SyncClient.sync(this) { result -> syncStatus.text=result.message }
         }
     }
