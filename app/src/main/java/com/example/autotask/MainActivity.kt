@@ -106,13 +106,19 @@ class MainActivity : Activity() {
                     "参加出来ません" to "cannot_join",
                     "このイベントで招待を受けられる1日の上限数に達しました。他のイベントに参加して、報酬を獲得しよう！" to "daily_invite_limit"
                 )
+                val successPhrases=listOf("成功しました" to "success_completed","手伝いました" to "success_helped")
+                val successBreakdown=successPhrases.mapNotNull { (label,key) ->
+                    val count=p.getInt("phraseCount"+step+"_"+key,0)
+                    if(count>0) "・"+label+": "+count+"件" else null
+                }
                 val breakdown=phrases.mapNotNull { (label,key) ->
                     val count=p.getInt("phraseCount"+step+"_"+key,0)
                     if(count>0) "・"+label+": "+count+"件" else null
                 }
                 return "URL"+step+" 結果数: "+p.getInt("resultCount"+step,0)+"件（成功"+
                     p.getInt("successCount"+step,0)+"件／失敗"+p.getInt("failureCount"+step,0)+"件／判定不能"+p.getInt("indeterminateCount"+step,0)+"件）"+
-                    "\n確認文言別: "+if(breakdown.isEmpty()) "まだ検出なし" else "\n"+breakdown.joinToString("\n")
+                    "\n成功文言: "+if(successBreakdown.isEmpty()) "まだ検出なし" else "\n"+successBreakdown.joinToString("\n")+
+                "\n失敗文言: "+if(breakdown.isEmpty()) "まだ検出なし" else "\n"+breakdown.joinToString("\n")
             }
             resultView.text="【1つ目のURL】\n"+(p.getString("result1","未実行")?:"未実行")+"\n"+urlCounts(1)+
                 "\n\n【2つ目のURL】\n"+(p.getString("result2","未実行")?:"未実行")+"\n"+urlCounts(2)+
