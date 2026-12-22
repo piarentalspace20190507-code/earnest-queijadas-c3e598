@@ -101,6 +101,7 @@ class AutomationAccessibilityService: AccessibilityService() {
         val p=getSharedPreferences("task",0)
         val retryKey="retry"+step
         val retries=p.getInt(retryKey,0)
+        recordPhraseCount(step, phrase)
         if(phrase=="不明なエラー" && retries<2) {
             val next=retries+1
             p.edit().putInt(retryKey,next).putString("phase","RETRYING").apply()
@@ -128,7 +129,29 @@ class AutomationAccessibilityService: AccessibilityService() {
     private fun recordStepResult(step:Int,status:String,detail:String) {
         val p=getSharedPreferences("task",0)
         val now=java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date())
-        p.edit().putString("result"+step,status+": "+detail+" ("+now+")").apply()
+        val edit=p.edit()
+        val totalKey="resultCount"+step
+        edit.putInt(totalKey,p.getInt(totalKey,0)+1)
+        val statusKey=if(status=="成功") "successCount"+step else "failureCount"+step
+        edit.putInt(statusKey,p.getInt(statusKey,0)+1)
+        edit.putString("result"+step,status+": "+detail+" ("+now+")").apply()
+    }
+
+    private fun phraseKey(phrase:String):String = when(phrase) {
+        "招待に失敗しました" -> "invite_failed_full"
+        "招待に失敗" -> "invite_failed"
+        "招待失敗" -> "invite_failure"
+        "不明なエラー" -> "unknown_error"
+        "一日一回" -> "once_per_day"
+        "あなたのアカウント" -> "your_account"
+        "参加出来ません" -> "cannot_join"
+        else -> "other"
+    }
+
+    private fun recordPhraseCount(step:Int, phrase:String) {
+        val p=getSharedPreferences("task",0)
+        val key="phraseCount"+step+"_"+phraseKey(phrase)
+        p.edit().putInt(key,p.getInt(key,0)+1).apply()
     }
 
     private fun appendLog(line:String) {
@@ -141,7 +164,25 @@ class AutomationAccessibilityService: AccessibilityService() {
 
     private fun buildRunSummary():String {
         val p=getSharedPreferences("task",0)
-        return "1件目: "+(p.getString("result1","未記録") ?: "未記録")+" / 2件目: "+(p.getString("result2","未記録") ?: "未記録")
+        fun urlSummary(step:Int):String {
+            val phrases=listOf(
+                "招待に失敗しました" to "invite_failed_full",
+                "招待に失敗" to "invite_failed",
+                "招待失敗" to "invite_failure",
+                "不明なエラー" to "unknown_error",
+                "一日一回" to "once_per_day",
+                "あなたのアカウント" to "your_account",
+                "参加出来ません" to "cannot_join"
+            )
+            val details=phrases.mapNotNull { (label,key) ->
+                val count=p.getInt("phraseCount"+step+"_"+key,0)
+                if(count>0) label+" "+count+"件" else null
+            }
+            return "URL"+step+" 結果"+p.getInt("resultCount"+step,0)+"件（成功"+
+                p.getInt("successCount"+step,0)+"／失敗"+p.getInt("failureCount"+step,0)+"）"+
+                if(details.isEmpty()) "・確認文言なし" else "・"+details.joinToString("、")
+        }
+        return urlSummary(1)+" / "+urlSummary(2)
     }
     private fun findText(node:AccessibilityNodeInfo, text:String):AccessibilityNodeInfo? {
         val found=node.findAccessibilityNodeInfosByText(text)
