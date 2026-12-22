@@ -10,6 +10,13 @@ import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.util.Log
+import android.graphics.Bitmap
+import android.os.Build
+import android.view.Display
+import android.view.accessibility.AccessibilityService.ScreenshotResult
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 
 class AutomationAccessibilityService: AccessibilityService() {
     private val handler=Handler(Looper.getMainLooper())
@@ -19,6 +26,8 @@ class AutomationAccessibilityService: AccessibilityService() {
     private var runWake:PowerManager.WakeLock?=null
     private var screenWake:PowerManager.WakeLock?=null
     private var monitorTask:Runnable?=null
+    private val japaneseOcr by lazy { TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()) }
+    @Volatile private var ocrInFlight=false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -91,6 +100,7 @@ class AutomationAccessibilityService: AccessibilityService() {
                     return
                 }
                 val root=try { rootInActiveWindow } catch(_:Exception) { null }
+                captureAndRecognizeDialog(step)
                 val success=findAnySuccess(root,null)
                 if(success!=null) { monitorTask=null; handleRecognizedSuccess(step,success); return }
                 val error=findAnyError(root,null)
@@ -100,6 +110,53 @@ class AutomationAccessibilityService: AccessibilityService() {
         }
         monitorTask=task
         handler.post(task)
+    }
+
+    // Android 11/API 30以降はAccessibilityServiceの画面キャプチャを使い、日本語OCRでダイアログを判定する。
+    private fun captureAndRecognizeDialog(step:Int) {
+        if(Build.VERSION.SDK_INT<30 || ocrInFlight) return
+        val p=getSharedPreferences("task",0)
+        if(!p.getBoolean("running",false) || p.getInt("step",1)!=step || p.getString("phase","")!="WAIT_DONE") return
+        ocrInFlight=true
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object:TakeScreenshotCallback {
+                override fun onSuccess(result:ScreenshotResult) {
+                    var bitmap:Bitmap?=null
+                    try {
+                        val wrapped=Bitmap.wrapHardwareBuffer(result.hardwareBuffer,result.colorSpace)
+                        bitmap=wrapped?.copy(Bitmap.Config.ARGB_8888,false)
+                    } catch(e:Exception) { Log.w("AutoTask","Screenshot conversion failed",e) }
+                    finally { result.hardwareBuffer.close() }
+                    if(bitmap==null) { ocrInFlight=false; return }
+                    val image=InputImage.fromBitmap(bitmap,0)
+                    japaneseOcr.process(image)
+                        .addOnSuccessListener { visionText ->
+                            val recognized=visionText.text.replace(Regex("\\s+"),"")
+                            val success=listOf("成功しました","手伝いました").firstOrNull { recognized.contains(it) }
+                            val failure=listOf(
+                                "このイベントで招待を受けられる1日の上限数に達しました他のイベントに参加して報酬を獲得しよう！",
+                                "このイベントで招待を受けられる1日の上限数に達しました",
+                                "招待に失敗しました","招待に失敗","招待失敗","不明なエラー","一日一回","あなたのアカウント","参加出来ません"
+                            ).firstOrNull { recognized.contains(it.replace(Regex("\\s+"),"")) }
+                            val current=getSharedPreferences("task",0)
+                            if(current.getBoolean("running",false) && current.getInt("step",1)==step && current.getString("phase","")=="WAIT_DONE") {
+                                if(success!=null) {
+                                    appendLog("画面OCRで成功文言を検出: "+success)
+                                    monitorTask?.let { handler.removeCallbacks(it) }; monitorTask=null
+                                    handleRecognizedSuccess(step,success)
+                                } else if(failure!=null) {
+                                    appendLog("画面OCRで失敗文言を検出: "+failure)
+                                    monitorTask?.let { handler.removeCallbacks(it) }; monitorTask=null
+                                    handleRecognizedError(step,failure,current.getString("activePackage",""))
+                                }
+                            }
+                        }
+                        .addOnFailureListener { e -> Log.w("AutoTask","Japanese OCR failed",e) }
+                        .addOnCompleteListener { bitmap.recycle(); ocrInFlight=false }
+                }
+                override fun onFailure(errorCode:Int) { ocrInFlight=false; Log.w("AutoTask","Screenshot failed: "+errorCode) }
+            })
+        } catch(e:Exception) { ocrInFlight=false; Log.w("AutoTask","Screenshot request failed",e) }
     }
 
     private fun collectVisibleText(node:AccessibilityNodeInfo?, out:StringBuilder) {
