@@ -111,7 +111,7 @@ class MainActivity : Activity() {
                     if(count>0) "・"+label+": "+count+"件" else null
                 }
                 return "URL"+step+" 結果数: "+p.getInt("resultCount"+step,0)+"件（成功"+
-                    p.getInt("successCount"+step,0)+"件／失敗"+p.getInt("failureCount"+step,0)+"件）"+
+                    p.getInt("successCount"+step,0)+"件／失敗"+p.getInt("failureCount"+step,0)+"件／判定不能"+p.getInt("indeterminateCount"+step,0)+"件）"+
                     "\n確認文言別: "+if(breakdown.isEmpty()) "まだ検出なし" else "\n"+breakdown.joinToString("\n")
             }
             resultView.text="【1つ目のURL】\n"+(p.getString("result1","未実行")?:"未実行")+"\n"+urlCounts(1)+
