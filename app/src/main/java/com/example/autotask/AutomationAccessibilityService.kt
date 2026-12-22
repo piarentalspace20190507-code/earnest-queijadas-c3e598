@@ -67,7 +67,12 @@ class AutomationAccessibilityService: AccessibilityService() {
                 }
             }
         }
-        if(phase=="WAIT_DONE") { val errorText=findAnyError(rootInActiveWindow,event); if(errorText!=null) { handleRecognizedError(step,errorText,event?.packageName?.toString()); return } }
+        if(phase=="WAIT_DONE") {
+            val successText=findAnySuccess(rootInActiveWindow,event)
+            if(successText!=null) { handleRecognizedSuccess(step,successText); return }
+            val errorText=findAnyError(rootInActiveWindow,event)
+            if(errorText!=null) { handleRecognizedError(step,errorText,event?.packageName?.toString()); return }
+        }
         // 完了判定用の入力欄は設けず、固定の失敗文言を監視する。
         // WAIT_DONE中は成功・失敗の確認文言だけを監視する。
         // URL先ではタップ操作を行わず、失敗文言だけを監視する。
@@ -82,6 +87,31 @@ class AutomationAccessibilityService: AccessibilityService() {
             val child=try { node.getChild(i) } catch(_:Exception) { null } ?: continue
             collectVisibleText(child,out)
         }
+    }
+
+    private fun findAnySuccess(root:AccessibilityNodeInfo?, event:AccessibilityEvent?):String? {
+        val phrases=listOf("成功しました","手伝いました")
+        val visible=StringBuilder()
+        event?.text?.forEach { visible.append(it).append(" ") }
+        try { event?.contentDescription?.let { visible.append(it).append(" ") } } catch(_:Exception) {}
+        try { collectVisibleText(event?.source,visible) } catch(_:Exception) {}
+        try { collectVisibleText(root,visible) } catch(_:Exception) {}
+        val combined=visible.toString().replace(Regex("\\s+")," ")
+        val compact=combined.replace(Regex("\\s+"),"")
+        return phrases.firstOrNull { combined.contains(it) || compact.contains(it.replace(Regex("\\s+"),"")) }
+    }
+
+    private fun handleRecognizedSuccess(step:Int, phrase:String) {
+        val p=getSharedPreferences("task",0)
+        timeoutTasks[step]?.let { handler.removeCallbacks(it) }
+        timeoutTasks.remove(step)
+        val key=if(phrase=="成功しました") "success_completed" else "success_helped"
+        val countKey="phraseCount"+step+"_"+key
+        p.edit().putInt(countKey,p.getInt(countKey,0)+1).apply()
+        recordStepResult(step,"成功","成功文言を検出: "+phrase)
+        appendLog(step.toString()+"件目: 成功文言を検出: "+phrase)
+        if(step==1) advanceToSecond("1件目は成功")
+        else finishRun(buildRunSummary())
     }
 
     private fun findAnyError(root:AccessibilityNodeInfo?, event:AccessibilityEvent?):String? {
@@ -178,13 +208,19 @@ class AutomationAccessibilityService: AccessibilityService() {
                 "参加出来ません" to "cannot_join",
                 "このイベントで招待を受けられる1日の上限数に達しました。他のイベントに参加して、報酬を獲得しよう！" to "daily_invite_limit"
             )
+            val successDetails=listOf("成功しました" to "success_completed","手伝いました" to "success_helped").mapNotNull { (label,key) ->
+                val count=p.getInt("phraseCount"+step+"_"+key,0)
+                if(count>0) label+" "+count+"件" else null
+            }
             val details=phrases.mapNotNull { (label,key) ->
                 val count=p.getInt("phraseCount"+step+"_"+key,0)
                 if(count>0) label+" "+count+"件" else null
             }
             return "URL"+step+" 結果"+p.getInt("resultCount"+step,0)+"件（成功"+
                 p.getInt("successCount"+step,0)+"／失敗"+p.getInt("failureCount"+step,0)+"／判定不能"+p.getInt("indeterminateCount"+step,0)+"）"+
-                if(details.isEmpty()) "・確認文言なし" else "・"+details.joinToString("、")
+                if(details.isEmpty() && successDetails.isEmpty()) "・確認文言なし" else
+                    (if(successDetails.isEmpty()) "" else "・成功: "+successDetails.joinToString("、"))+
+                    (if(details.isEmpty()) "" else "・失敗: "+details.joinToString("、"))
         }
         return urlSummary(1)+" / "+urlSummary(2)
     }
