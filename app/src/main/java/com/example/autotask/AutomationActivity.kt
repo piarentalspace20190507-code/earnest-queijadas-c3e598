@@ -105,44 +105,49 @@ class AutomationActivity: Activity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             p.edit().putInt("step",1).putString("phase","WAIT_DONE").apply()
-            handler.postDelayed({
-                // Accessibilityイベントが届かずWAIT_TAPの監視が始まらない端末でも、
-                // 1件目で停止し続けないようActivity側にも独立した遷移監視を置く。
-                if(p.getBoolean("running",false) &&
-                    p.getInt("step",1)==1 &&
-                    p.getString("phase","")=="WAIT_DONE") {
-                    val now=java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date())
-                    val total=p.getInt("resultCount1",0)+1
-                    val succeeded=p.getInt("successCount1",0)+1
-                    val oldLog=p.getString("eventLog","") ?: ""
-                    val stamp=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date())
-                    val line="[$stamp] 1件目: 失敗文言なし。正常終了としてURL2へ移行します"
-                    val url2=p.getString("url2","") ?: ""
-                    if(url2.isBlank()) {
-                        p.edit().putInt("resultCount1",total).putInt("successCount1",succeeded)
-                            .putString("result1","成功: 180秒間、失敗文言なし ($now)")
-                            .putString("eventLog",(oldLog+"\\n"+line).trim().takeLast(5000))
-                            .putBoolean("running",false).putString("phase","FINISHED")
-                            .putString("lastResult","URL2未設定").apply()
-                    } else {
-                        p.edit().putInt("resultCount1",total).putInt("successCount1",succeeded)
-                            .putString("result1","成功: 180秒間、失敗文言なし ($now)")
-                            .putInt("step",2).putString("phase","WAIT_DONE")
-                            .putString("result2","実行中")
-                            .putString("eventLog",(oldLog+"\\n"+line).trim().takeLast(5000))
-                            .putString("lastResult","1件目タイムアウト。2つ目のリンクを開きます").apply()
-                        try {
-                            startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url2)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        } catch(e:Exception) {
-                            p.edit().putBoolean("running",false).putString("phase","FINISHED")
-                                .putString("lastResult","2つ目のリンク起動失敗: "+e.message).apply()
-                        }
-                    }
-                }
-            },180000)
+            scheduleActivityWatchdog(1)
+
         } catch(e:Exception) {
             p.edit().putBoolean("running",false).putString("phase","ERROR").putString("lastResult","ブラウザ起動失敗: "+e.message).apply()
         }
+    }
+
+    private fun scheduleActivityWatchdog(step:Int) {
+        handler.postDelayed({
+            val p=getSharedPreferences("task",0)
+            if(!p.getBoolean("running",false) || p.getInt("step",1)!=step ||
+                p.getString("phase","")!="WAIT_DONE") return@postDelayed
+            val now=java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date())
+            val stamp=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date())
+            val total=p.getInt("resultCount"+step,0)+1
+            val unknown=p.getInt("indeterminateCount"+step,0)+1
+            val oldLog=p.getString("eventLog","") ?: ""
+            val line="[$stamp] ${step}件目: 判定不能。成功・失敗文言が確認できないため、次のURLへ進みます"
+            val edit=p.edit().putInt("resultCount"+step,total)
+                .putInt("indeterminateCount"+step,unknown)
+                .putString("result"+step,"判定不能: 180秒間、成功・失敗文言なし ($now)")
+                .putString("eventLog",(oldLog+"\\n"+line).trim().takeLast(5000))
+            if(step==1) {
+                val url2=p.getString("url2","") ?: ""
+                if(url2.isBlank()) {
+                    edit.putBoolean("running",false).putString("phase","FINISHED")
+                        .putString("lastResult","1件目は判定不能。URL2未設定").apply()
+                } else {
+                    edit.putInt("step",2).putString("phase","WAIT_DONE").putString("result2","実行中")
+                        .putString("lastResult","1件目は判定不能。2つ目のリンクを開きます").apply()
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url2)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        scheduleActivityWatchdog(2)
+                    } catch(e:Exception) {
+                        p.edit().putBoolean("running",false).putString("phase","FINISHED")
+                            .putString("lastResult","2つ目のリンク起動失敗: "+e.message).apply()
+                    }
+                }
+            } else {
+                edit.putBoolean("running",false).putString("phase","FINISHED")
+                    .putString("lastResult","2件目は判定不能: 180秒間、成功・失敗文言なし").apply()
+            }
+        },180000)
     }
 
     override fun onDestroy() {
