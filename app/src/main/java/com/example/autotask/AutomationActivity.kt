@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.view.WindowManager
 import android.widget.TextView
+import android.net.wifi.WifiManager
 
 class AutomationActivity: Activity() {
     private val handler=Handler(Looper.getMainLooper())
