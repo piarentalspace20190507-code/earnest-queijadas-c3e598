@@ -97,6 +97,8 @@ class MainActivity : Activity() {
                 "\n最終同期: "+(p.getString("lastSyncAt","未同期")?:"未同期")
             fun urlCounts(step:Int):String {
                 val phrases=listOf(
+                    "成功しました" to "success_phrase_completed",
+                    "手伝いました" to "success_phrase_helped",
                     "招待に失敗しました" to "invite_failed_full",
                     "招待に失敗" to "invite_failed",
                     "招待失敗" to "invite_failure",
