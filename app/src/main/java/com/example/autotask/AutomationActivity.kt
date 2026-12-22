@@ -33,7 +33,7 @@ class AutomationActivity: Activity() {
             .putString("started",System.currentTimeMillis().toString())
             .putString("result1","実行中").putString("result2","待機中")
             .putString("eventLog","").putInt("retry1",0).putInt("retry2",0)
-        val phraseKeys=listOf("invite_failed_full","invite_failed","invite_failure","unknown_error","once_per_day","your_account","cannot_join","daily_invite_limit")
+        val phraseKeys=listOf("success_completed","success_helped","invite_failed_full","invite_failed","invite_failure","unknown_error","once_per_day","your_account","cannot_join","daily_invite_limit")
         for(step in 1..2) {
             runEdit.putInt("resultCount"+step,0).putInt("successCount"+step,0).putInt("failureCount"+step,0).putInt("indeterminateCount"+step,0)
             phraseKeys.forEach { runEdit.putInt("phraseCount"+step+"_"+it,0) }
