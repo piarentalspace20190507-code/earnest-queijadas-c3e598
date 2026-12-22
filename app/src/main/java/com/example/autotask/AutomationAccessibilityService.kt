@@ -18,6 +18,7 @@ class AutomationAccessibilityService: AccessibilityService() {
     private val timeoutTasks=mutableMapOf<Int,Runnable>()
     private var runWake:PowerManager.WakeLock?=null
     private var screenWake:PowerManager.WakeLock?=null
+    private var monitorTask:Runnable?=null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -55,6 +56,7 @@ class AutomationAccessibilityService: AccessibilityService() {
         }
         val step=prefs.getInt("step",1)
         if(phase=="WAIT_DONE") {
+            startWindowMonitor(step)
             val key=step.toString()+":"+phase
             if(timeoutKey!=key) {
                 timeoutKey=key
@@ -76,6 +78,28 @@ class AutomationAccessibilityService: AccessibilityService() {
         // WAIT_DONE中は成功・失敗の確認文言だけを監視する。
         // URL先ではタップ操作を行わず、失敗文言だけを監視する。
         if(phase=="WAIT_DONE") return
+    }
+
+    // Accessibilityイベントが発生しない画面でも、表示中のウィンドウを継続走査する。
+    private fun startWindowMonitor(step:Int) {
+        if(monitorTask!=null) return
+        val task=object:Runnable {
+            override fun run() {
+                val p=getSharedPreferences("task",0)
+                if(!p.getBoolean("running",false) || p.getInt("step",1)!=step || p.getString("phase","")!="WAIT_DONE") {
+                    monitorTask=null
+                    return
+                }
+                val root=try { rootInActiveWindow } catch(_:Exception) { null }
+                val success=findAnySuccess(root,null)
+                if(success!=null) { monitorTask=null; handleRecognizedSuccess(step,success); return }
+                val error=findAnyError(root,null)
+                if(error!=null) { monitorTask=null; handleRecognizedError(step,error,p.getString("activePackage","")); return }
+                handler.postDelayed(this,500)
+            }
+        }
+        monitorTask=task
+        handler.post(task)
     }
 
     private fun collectVisibleText(node:AccessibilityNodeInfo?, out:StringBuilder) {
@@ -301,6 +325,7 @@ class AutomationAccessibilityService: AccessibilityService() {
     }
 
     private fun advanceToSecond(reason:String) {
+        monitorTask?.let { handler.removeCallbacks(it) }; monitorTask=null
         val p=getSharedPreferences("task",0)
         if(!p.getBoolean("running",false) || p.getInt("step",1)!=1) return
         timeoutTasks[1]?.let { handler.removeCallbacks(it) }
@@ -361,6 +386,7 @@ class AutomationAccessibilityService: AccessibilityService() {
     }
 
     private fun finishRun(message:String) {
+        monitorTask?.let { handler.removeCallbacks(it) }; monitorTask=null
         val p=getSharedPreferences("task",0)
         timeoutTasks.values.forEach { handler.removeCallbacks(it) }
         timeoutTasks.clear()
