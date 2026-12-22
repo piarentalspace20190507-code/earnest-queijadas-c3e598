@@ -69,7 +69,7 @@ class AutomationAccessibilityService: AccessibilityService() {
         }
         if(phase=="WAIT_DONE") { val errorText=findAnyError(rootInActiveWindow,event); if(errorText!=null) { handleRecognizedError(step,errorText,event?.packageName?.toString()); return } }
         // 完了判定用の入力欄は設けず、固定の失敗文言を監視する。
-        // WAIT_DONE中は失敗文言が出れば上の判定で処理し、一定時間何も出なければ正常終了とする。
+        // WAIT_DONE中は成功・失敗の確認文言だけを監視する。
         // URL先ではタップ操作を行わず、失敗文言だけを監視する。
         if(phase=="WAIT_DONE") return
     }
@@ -183,7 +183,7 @@ class AutomationAccessibilityService: AccessibilityService() {
                 if(count>0) label+" "+count+"件" else null
             }
             return "URL"+step+" 結果"+p.getInt("resultCount"+step,0)+"件（成功"+
-                p.getInt("successCount"+step,0)+"／失敗"+p.getInt("failureCount"+step,0)+"）"+
+                p.getInt("successCount"+step,0)+"／失敗"+p.getInt("failureCount"+step,0)+"／判定不能"+p.getInt("indeterminateCount"+step,0)+"）"+
                 if(details.isEmpty()) "・確認文言なし" else "・"+details.joinToString("、")
         }
         return urlSummary(1)+" / "+urlSummary(2)
@@ -282,7 +282,7 @@ class AutomationAccessibilityService: AccessibilityService() {
             startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             p.edit().putString("phase","WAIT_DONE").apply()
             appendLog(step.toString()+"件目のURLを開きました")
-            scheduleTimeout(step,"WAIT_TAP")
+            scheduleTimeout(step,"WAIT_DONE")
         } catch(e:Exception) {
             recordStepResult(step,"失敗","ブラウザ起動失敗: "+e.message)
             if(step==1) { p.edit().putString("phase","CLEANUP_TIKTOK").apply(); handler.postDelayed({ stopTikTokAndOpenSecond() },500) }
@@ -301,21 +301,25 @@ class AutomationAccessibilityService: AccessibilityService() {
         if(!p.getBoolean("running",false) || p.getInt("step",1)!=step || p.getString("phase","")!=expected) return
 
         if(expected=="WAIT_DONE") {
-            // 固定の失敗文言が検出されないまま判定時間を終えた場合は正常終了扱い。
-            recordStepResult(step,"成功","判定時間内に失敗文言なし")
-            appendLog(step.toString()+"件目: 失敗文言が出なかったため正常終了と判定")
-            if(step==1) {
-                advanceToSecond("1件目の正常判定完了")
-            } else finishRun(buildRunSummary())
+            val totalKey="resultCount"+step
+            val unknownKey="indeterminateCount"+step
+            val now=java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date())
+            p.edit().putInt(totalKey,p.getInt(totalKey,0)+1)
+                .putInt(unknownKey,p.getInt(unknownKey,0)+1)
+                .putString("result"+step,"判定不能: 180秒間、成功・失敗文言なし ("+now+")").apply()
+            appendLog(step.toString()+"件目: 判定不能。成功・失敗文言が確認できないため次へ進みます")
+            if(step==1) advanceToSecond("1件目は判定不能")
+            else finishRun(buildRunSummary())
             return
         }
 
-        val detail="タイムアウト: "+expected
-        recordStepResult(step,"失敗",detail)
+        val detail="判定不能: タイムアウト ("+expected+")"
+        val key="indeterminateCount"+step
+        p.edit().putInt("resultCount"+step,p.getInt("resultCount"+step,0)+1)
+            .putInt(key,p.getInt(key,0)+1).putString("result"+step,detail).apply()
         appendLog(step.toString()+"件目: "+detail)
-        if(step==1) {
-            advanceToSecond("1件目のタイムアウト")
-        } else finishRun(buildRunSummary())
+        if(step==1) advanceToSecond("1件目は判定不能")
+        else finishRun(buildRunSummary())
     }
 
     private fun finishRun(message:String) {
