@@ -58,7 +58,6 @@ class AutomationAccessibilityService: AccessibilityService() {
             val key=step.toString()+":"+phase
             if(timeoutKey!=key) {
                 timeoutKey=key
-                scheduleTimeout(step,phase)
                 if(runWake==null || runWake?.isHeld!=true) {
                     val pm=getSystemService(POWER_SERVICE) as PowerManager
                     runWake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AutoTask:Accessibility").also { it.acquire(10*60*1000L) }
@@ -346,7 +345,6 @@ class AutomationAccessibilityService: AccessibilityService() {
             startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             p.edit().putString("phase","WAIT_DONE").apply()
             appendLog(step.toString()+"件目のURLを開きました")
-            scheduleTimeout(step,"WAIT_DONE")
         } catch(e:Exception) {
             recordStepResult(step,"失敗","ブラウザ起動失敗: "+e.message)
             if(step==1) { p.edit().putString("phase","CLEANUP_TIKTOK").apply(); handler.postDelayed({ stopTikTokAndOpenSecond() },500) }
