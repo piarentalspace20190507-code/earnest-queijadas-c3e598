@@ -444,19 +444,57 @@ class AutomationAccessibilityService: AccessibilityService() {
 
     private fun finishRun(message:String) {
         monitorTask?.let { handler.removeCallbacks(it) }; monitorTask=null
-        val p=getSharedPreferences("task",0)
         timeoutTasks.values.forEach { handler.removeCallbacks(it) }
         timeoutTasks.clear()
-        appendLog("実行終了: "+message)
-        p.edit().putBoolean("running",false).putString("phase","FINISHED")
-            .putString("lastResult",message).putString("finished",System.currentTimeMillis().toString()).apply()
+        val p=getSharedPreferences("task",0)
+        if (p.getString("phase","")=="CLEANUP_RECENTS" || p.getString("phase","")=="FINISHED") return
+        p.edit().putString("phase","CLEANUP_RECENTS").putString("pendingFinishMessage",message).apply()
+        appendLog("2件目の処理完了。TikTok Liteのタスクを閉じます")
+        // TikTok Liteだけが前面にある状態で最近使ったアプリ一覧を開く。
+        performGlobalAction(GLOBAL_ACTION_RECENTS)
+        handler.postDelayed({ swipeAwayTikTokTask() },900)
+    }
+
+    private fun swipeAwayTikTokTask() {
+        val p=getSharedPreferences("task",0)
+        if (p.getString("phase","")!="CLEANUP_RECENTS") return
+        val dm=resources.displayMetrics
+        val x=dm.widthPixels/2f
+        val startY=dm.heightPixels*0.72f
+        val endY=dm.heightPixels*0.12f
+        val path=android.graphics.Path().apply { moveTo(x,startY); lineTo(x,endY) }
+        val gesture=android.accessibilityservice.GestureDescription.Builder()
+            .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path,0,420))
+            .build()
+        val dispatched=dispatchGesture(gesture,object:GestureResultCallback() {
+            override fun onCompleted(gestureDescription:android.accessibilityservice.GestureDescription?) {
+                handler.postDelayed({ completeRunCleanup() },700)
+            }
+            override fun onCancelled(gestureDescription:android.accessibilityservice.GestureDescription?) {
+                appendLog("タスク終了スワイプがキャンセルされました。ホームへ戻ります")
+                handler.postDelayed({ completeRunCleanup() },300)
+            }
+        },null)
+        if(!dispatched) {
+            appendLog("タスク終了スワイプを開始できませんでした。ホームへ戻ります")
+            handler.postDelayed({ completeRunCleanup() },300)
+        }
+    }
+
+    private fun completeRunCleanup() {
+        val p=getSharedPreferences("task",0)
+        if (p.getString("phase","")!="CLEANUP_RECENTS") return
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        val message=p.getString("pendingFinishMessage","実行終了") ?: "実行終了"
+        appendLog("TikTok Liteのタスク終了操作後、Wi-FiをOFFにします")
         try {
             val wifi=getSystemService(WIFI_SERVICE) as WifiManager
             @Suppress("DEPRECATION")
             wifi.isWifiEnabled=false
         } catch(e:Exception) { Log.w("AutoTask","Wi-Fi off failed",e) }
-        performGlobalAction(GLOBAL_ACTION_HOME)
-        handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) },1000)
+        p.edit().putBoolean("running",false).putString("phase","FINISHED")
+            .putString("lastResult",message).putString("finished",System.currentTimeMillis().toString()).apply()
+        appendLog("実行終了: "+message)
         Log.i("AutoTask","Run finished: $message")
     }
 
