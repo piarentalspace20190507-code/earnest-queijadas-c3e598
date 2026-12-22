@@ -86,15 +86,29 @@ class AutomationAccessibilityService: AccessibilityService() {
         }
     }
 
+    private fun collectVisibleText(node:AccessibilityNodeInfo?, out:StringBuilder) {
+        if(node==null) return
+        try { node.text?.let { out.append(it).append(" ") } } catch(_:Exception) {}
+        try { node.contentDescription?.let { out.append(it).append(" ") } } catch(_:Exception) {}
+        for(i in 0 until node.childCount) {
+            val child=try { node.getChild(i) } catch(_:Exception) { null } ?: continue
+            collectVisibleText(child,out)
+        }
+    }
+
     private fun findAnyError(root:AccessibilityNodeInfo?, event:AccessibilityEvent?):String? {
-        val phrases=listOf("招待に失敗しました","招待に失敗","招待失敗","不明なエラー","一日一回","あなたのアカウント","参加出来ません")
-        val eventText=buildString {
-            event?.text?.forEach { append(it).append(" ") }
-            event?.contentDescription?.let { append(it) }
-        }
-        return phrases.firstOrNull { phrase ->
-            eventText.contains(phrase) || (root!=null && findText(root,phrase)!=null)
-        }
+        val phrases=listOf(
+            "このイベントで招待を受けられる1日の上限数に達しました。他のイベントに参加して、報酬を獲得しよう！",
+            "このイベントで招待を受けられる1日の上限数に達しました",
+            "招待に失敗しました","招待に失敗","招待失敗","不明なエラー","一日一回","あなたのアカウント","参加出来ません"
+        )
+        val visible=StringBuilder()
+        event?.text?.forEach { visible.append(it).append(" ") }
+        try { event?.contentDescription?.let { visible.append(it).append(" ") } } catch(_:Exception) {}
+        try { collectVisibleText(event?.source,visible) } catch(_:Exception) {}
+        try { collectVisibleText(root,visible) } catch(_:Exception) {}
+        val combined=visible.toString().replace(Regex("\\s+")," ")
+        return phrases.firstOrNull { combined.contains(it) }
     }
 
     private fun handleRecognizedError(step:Int, phrase:String, detectedPackage:String?) {
@@ -120,9 +134,7 @@ class AutomationAccessibilityService: AccessibilityService() {
         recordStepResult(step,"失敗",detail)
         appendLog(step.toString()+"件目: "+detail+"。次のURLへ進みます")
         if(step==1) {
-            // 1件目と2件目の間では対象アプリを強制停止せず、そのまま2件目へ進む。
-            p.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
-            handler.postDelayed({ openUrl(2) },800)
+            advanceToSecond("失敗文言を検出")
         } else finishRun(buildRunSummary())
     }
 
@@ -145,6 +157,8 @@ class AutomationAccessibilityService: AccessibilityService() {
         "一日一回" -> "once_per_day"
         "あなたのアカウント" -> "your_account"
         "参加出来ません" -> "cannot_join"
+        "このイベントで招待を受けられる1日の上限数に達しました。他のイベントに参加して、報酬を獲得しよう！" -> "daily_invite_limit"
+        "このイベントで招待を受けられる1日の上限数に達しました" -> "daily_invite_limit"
         else -> "other"
     }
 
@@ -172,7 +186,8 @@ class AutomationAccessibilityService: AccessibilityService() {
                 "不明なエラー" to "unknown_error",
                 "一日一回" to "once_per_day",
                 "あなたのアカウント" to "your_account",
-                "参加出来ません" to "cannot_join"
+                "参加出来ません" to "cannot_join",
+                "このイベントで招待を受けられる1日の上限数に達しました。他のイベントに参加して、報酬を獲得しよう！" to "daily_invite_limit"
             )
             val details=phrases.mapNotNull { (label,key) ->
                 val count=p.getInt("phraseCount"+step+"_"+key,0)
@@ -257,6 +272,19 @@ class AutomationAccessibilityService: AccessibilityService() {
         handler.postDelayed({ openUrl(2) },1200)
     }
 
+    private fun advanceToSecond(reason:String) {
+        val p=getSharedPreferences("task",0)
+        if(!p.getBoolean("running",false) || p.getInt("step",1)!=1) return
+        timeoutTasks[1]?.let { handler.removeCallbacks(it) }
+        timeoutTasks.remove(1)
+        p.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
+        appendLog(reason+"。URL2への移行を開始します")
+        handler.postDelayed({
+            if(p.getBoolean("running",false) && p.getInt("step",1)==2 &&
+                p.getString("phase","")=="OPENING_URL") openUrl(2)
+        },800)
+    }
+
     private fun openUrl(step:Int) {
         val p=getSharedPreferences("task",0)
         val url=p.getString(if(step==1) "url1" else "url2","") ?: ""
@@ -288,9 +316,7 @@ class AutomationAccessibilityService: AccessibilityService() {
             recordStepResult(step,"成功","判定時間内に失敗文言なし")
             appendLog(step.toString()+"件目: 失敗文言が出なかったため正常終了と判定")
             if(step==1) {
-                // 正常終了時も強制停止を挟まず2件目へ進む。
-                p.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
-                handler.postDelayed({ openUrl(2) },800)
+                advanceToSecond("1件目の正常判定完了")
             } else finishRun(buildRunSummary())
             return
         }
@@ -299,9 +325,7 @@ class AutomationAccessibilityService: AccessibilityService() {
         recordStepResult(step,"失敗",detail)
         appendLog(step.toString()+"件目: "+detail)
         if(step==1) {
-            appendLog("1件目の判定時間を超過したため、強制停止せず2件目へ進みます")
-            p.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
-            handler.postDelayed({ openUrl(2) },800)
+            advanceToSecond("1件目のタイムアウト")
         } else finishRun(buildRunSummary())
     }
 
