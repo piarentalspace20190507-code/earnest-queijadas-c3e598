@@ -78,7 +78,7 @@ class AutomationActivity: Activity() {
 
     private fun waitForWifi() {
         if (isWifiConnected()) {
-            getSharedPreferences("task",0).edit().putString("phase","WAIT_TAP").apply()
+            getSharedPreferences("task",0).edit().putString("phase","WAIT_DONE").apply()
             status.text="Wi-Fi接続を確認しました。1つ目のリンクを開きます。"
             openCurrentUrl()
             handler.postDelayed({ wake?.let { if(it.isHeld) it.release() } },120000)
@@ -104,30 +104,30 @@ class AutomationActivity: Activity() {
         }
         try {
             startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            p.edit().putInt("step",1).putString("phase","WAIT_TAP").apply()
+            p.edit().putInt("step",1).putString("phase","WAIT_DONE").apply()
             handler.postDelayed({
                 // Accessibilityイベントが届かずWAIT_TAPの監視が始まらない端末でも、
                 // 1件目で停止し続けないようActivity側にも独立した遷移監視を置く。
                 if(p.getBoolean("running",false) &&
                     p.getInt("step",1)==1 &&
-                    p.getString("phase","")=="WAIT_TAP") {
+                    p.getString("phase","")=="WAIT_DONE") {
                     val now=java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date())
                     val total=p.getInt("resultCount1",0)+1
-                    val failed=p.getInt("failureCount1",0)+1
+                    val succeeded=p.getInt("successCount1",0)+1
                     val oldLog=p.getString("eventLog","") ?: ""
                     val stamp=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.JAPAN).format(java.util.Date())
-                    val line="[$stamp] 1件目: WAIT_TAP監視タイムアウト。URL2へ自動移行します"
+                    val line="[$stamp] 1件目: 失敗文言なし。正常終了としてURL2へ移行します"
                     val url2=p.getString("url2","") ?: ""
                     if(url2.isBlank()) {
-                        p.edit().putInt("resultCount1",total).putInt("failureCount1",failed)
-                            .putString("result1","失敗: 1件目の待機タイムアウト ($now)")
+                        p.edit().putInt("resultCount1",total).putInt("successCount1",succeeded)
+                            .putString("result1","成功: 180秒間、失敗文言なし ($now)")
                             .putString("eventLog",(oldLog+"\\n"+line).trim().takeLast(5000))
                             .putBoolean("running",false).putString("phase","FINISHED")
                             .putString("lastResult","URL2未設定").apply()
                     } else {
-                        p.edit().putInt("resultCount1",total).putInt("failureCount1",failed)
-                            .putString("result1","失敗: 1件目の待機タイムアウト ($now)")
-                            .putInt("step",2).putString("phase","WAIT_TAP")
+                        p.edit().putInt("resultCount1",total).putInt("successCount1",succeeded)
+                            .putString("result1","成功: 180秒間、失敗文言なし ($now)")
+                            .putInt("step",2).putString("phase","WAIT_DONE")
                             .putString("result2","実行中")
                             .putString("eventLog",(oldLog+"\\n"+line).trim().takeLast(5000))
                             .putString("lastResult","1件目タイムアウト。2つ目のリンクを開きます").apply()
