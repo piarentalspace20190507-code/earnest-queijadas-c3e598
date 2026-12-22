@@ -67,7 +67,7 @@ class AutomationAccessibilityService: AccessibilityService() {
                 }
             }
         }
-        if(phase=="WAIT_TAP" || phase=="WAIT_DONE") { val errorText=findAnyError(rootInActiveWindow ?: return); if(errorText!=null) { handleRecognizedError(step,errorText,event?.packageName?.toString()); return } }
+        if(phase=="WAIT_TAP" || phase=="WAIT_DONE") { val errorText=findAnyError(rootInActiveWindow,event); if(errorText!=null) { handleRecognizedError(step,errorText,event?.packageName?.toString()); return } }
         // 完了判定用の入力欄は設けず、固定の失敗文言を監視する。
         // WAIT_DONE中は失敗文言が出れば上の判定で処理し、一定時間何も出なければ正常終了とする。
         if(phase=="WAIT_DONE") return
@@ -86,9 +86,15 @@ class AutomationAccessibilityService: AccessibilityService() {
         }
     }
 
-    private fun findAnyError(root:AccessibilityNodeInfo):String? {
+    private fun findAnyError(root:AccessibilityNodeInfo?, event:AccessibilityEvent?):String? {
         val phrases=listOf("招待に失敗しました","招待に失敗","招待失敗","不明なエラー","一日一回","あなたのアカウント","参加出来ません")
-        return phrases.firstOrNull { phrase -> findText(root,phrase)!=null }
+        val eventText=buildString {
+            event?.text?.forEach { append(it).append(" ") }
+            event?.contentDescription?.let { append(it) }
+        }
+        return phrases.firstOrNull { phrase ->
+            eventText.contains(phrase) || (root!=null && findText(root,phrase)!=null)
+        }
     }
 
     private fun handleRecognizedError(step:Int, phrase:String, detectedPackage:String?) {
