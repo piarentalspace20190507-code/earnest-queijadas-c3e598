@@ -3,7 +3,6 @@ package com.example.autotask
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.net.Uri
-import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -42,22 +41,6 @@ class AutomationAccessibilityService: AccessibilityService() {
             event?.packageName?.toString()?.takeIf { it.isNotBlank() }?.let {
                 prefs.edit().putString("activePackage",it).apply()
             }
-        }
-        if(phase=="CLEANUP_FORCE_STOP") {
-            val button=findAnyText(rootInActiveWindow,"強制停止","強制終了","Force stop")
-            if(button!=null && clickNode(button)) {
-                prefs.edit().putString("phase","CLEANUP_CONFIRM").apply()
-                appendLog("対象アプリの強制停止を要求しました。確認画面を処理します")
-            }
-            return
-        }
-        if(phase=="CLEANUP_CONFIRM") {
-            val confirm=findAnyText(rootInActiveWindow,"OK","強制停止","強制終了","Force stop")
-            if(confirm!=null && clickNode(confirm)) {
-                appendLog("Androidの強制停止確認を実行しました")
-                completeCleanupAndOpenSecond()
-            }
-            return
         }
         if(phase=="ERROR") {
             finishRun(prefs.getString("lastResult","処理失敗") ?: "処理失敗")
@@ -337,50 +320,6 @@ class AutomationAccessibilityService: AccessibilityService() {
         return null
     }
 
-    private fun stopTikTokAndOpenSecond() {
-        val p=getSharedPreferences("task",0)
-        if(!p.getBoolean("running",false) || p.getString("phase","")!="CLEANUP_TIKTOK") return
-        val packageName=p.getString("activePackage","") ?: ""
-        if(packageName.isBlank()) {
-            appendLog("対象アプリを特定できないため、ホームへ戻して2件目へ進みます")
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            handler.postDelayed({ completeCleanupAndOpenSecond() },1200)
-            return
-        }
-        try {
-            appendLog("対象アプリをAndroid設定から強制停止します: "+packageName)
-            p.edit().putString("phase","CLEANUP_FORCE_STOP").apply()
-            val intent=Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:"+packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(intent)
-            handler.postDelayed({
-                if(p.getBoolean("running",false) &&
-                    (p.getString("phase","")=="CLEANUP_FORCE_STOP" || p.getString("phase","")=="CLEANUP_CONFIRM")) {
-                    appendLog("強制停止画面を操作できなかったため、ホームへ戻して2件目へ進みます")
-                    performGlobalAction(GLOBAL_ACTION_HOME)
-                    completeCleanupAndOpenSecond()
-                }
-            },20000)
-        } catch(e:Exception) {
-            Log.w("AutoTask","Could not open app force-stop settings",e)
-            appendLog("強制停止画面を開けませんでした。2件目へ進みます")
-            completeCleanupAndOpenSecond()
-        }
-    }
-
-    private fun completeCleanupAndOpenSecond() {
-        val p=getSharedPreferences("task",0)
-        if(!p.getBoolean("running",false)) return
-        if(p.getString("phase","")!="CLEANUP_FORCE_STOP" &&
-            p.getString("phase","")!="CLEANUP_CONFIRM" &&
-            p.getString("phase","")!="CLEANUP_TIKTOK") return
-        timeoutTasks[1]?.let { handler.removeCallbacks(it) }
-        timeoutTasks.remove(1)
-        performGlobalAction(GLOBAL_ACTION_HOME)
-        p.edit().putInt("step",2).putString("phase","OPENING_URL").apply()
-        handler.postDelayed({ openUrl(2) },1200)
-    }
-
     private fun advanceToSecond(reason:String) {
         monitorTask?.let { handler.removeCallbacks(it) }; monitorTask=null
         val p=getSharedPreferences("task",0)
@@ -405,16 +344,15 @@ class AutomationAccessibilityService: AccessibilityService() {
             appendLog(step.toString()+"件目のURLを開きました")
         } catch(e:Exception) {
             recordStepResult(step,"失敗","ブラウザ起動失敗: "+e.message)
-            if(step==1) { p.edit().putString("phase","CLEANUP_TIKTOK").apply(); handler.postDelayed({ stopTikTokAndOpenSecond() },500) }
+            if(step==1) advanceToSecond("1件目のリンクを開けませんでした")
             else finishRun(buildRunSummary())
         }
     }
 
+    // 成功・失敗文言が表示されるまで待機し、時間切れでは終了しない。
     private fun scheduleTimeout(step:Int, expected:String) {
         timeoutTasks[step]?.let { handler.removeCallbacks(it) }
-        val task=Runnable { timeoutTasks.remove(step); checkTimeout(step,expected) }
-        timeoutTasks[step]=task
-        handler.postDelayed(task,180000)
+        timeoutTasks.remove(step)
     }
     private fun checkTimeout(step:Int, expected:String) {
         val p=getSharedPreferences("task",0)
@@ -486,12 +424,7 @@ class AutomationAccessibilityService: AccessibilityService() {
         if (p.getString("phase","")!="CLEANUP_RECENTS") return
         performGlobalAction(GLOBAL_ACTION_HOME)
         val message=p.getString("pendingFinishMessage","実行終了") ?: "実行終了"
-        appendLog("TikTok Liteのタスク終了操作後、Wi-FiをOFFにします")
-        try {
-            val wifi=getSystemService(WIFI_SERVICE) as WifiManager
-            @Suppress("DEPRECATION")
-            wifi.isWifiEnabled=false
-        } catch(e:Exception) { Log.w("AutoTask","Wi-Fi off failed",e) }
+        appendLog("TikTok Liteのタスク終了操作を完了しました")
         p.edit().putBoolean("running",false).putString("phase","FINISHED")
             .putString("lastResult",message).putString("finished",System.currentTimeMillis().toString()).apply()
         appendLog("実行終了: "+message)
