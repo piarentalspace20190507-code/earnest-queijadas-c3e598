@@ -28,7 +28,7 @@ class AutomationAccessibilityService: AccessibilityService() {
         val prefs=getSharedPreferences("task",0)
         if(!prefs.getBoolean("running",false)) return
         val phase=prefs.getString("phase","") ?: ""
-        if(phase=="WAIT_TAP" || phase=="WAIT_DONE") {
+        if(phase=="WAIT_DONE") {
             event?.packageName?.toString()?.takeIf { it.isNotBlank() }?.let {
                 prefs.edit().putString("activePackage",it).apply()
             }
@@ -54,7 +54,7 @@ class AutomationAccessibilityService: AccessibilityService() {
             return
         }
         val step=prefs.getInt("step",1)
-        if(phase=="WAIT_TAP" || phase=="WAIT_DONE") {
+        if(phase=="WAIT_DONE") {
             val key=step.toString()+":"+phase
             if(timeoutKey!=key) {
                 timeoutKey=key
@@ -67,23 +67,11 @@ class AutomationAccessibilityService: AccessibilityService() {
                 }
             }
         }
-        if(phase=="WAIT_TAP" || phase=="WAIT_DONE") { val errorText=findAnyError(rootInActiveWindow,event); if(errorText!=null) { handleRecognizedError(step,errorText,event?.packageName?.toString()); return } }
+        if(phase=="WAIT_DONE") { val errorText=findAnyError(rootInActiveWindow,event); if(errorText!=null) { handleRecognizedError(step,errorText,event?.packageName?.toString()); return } }
         // 完了判定用の入力欄は設けず、固定の失敗文言を監視する。
         // WAIT_DONE中は失敗文言が出れば上の判定で処理し、一定時間何も出なければ正常終了とする。
+        // URL先ではタップ操作を行わず、失敗文言だけを監視する。
         if(phase=="WAIT_DONE") return
-        val tapKey=if(step==1) "tap1" else "tap2"
-        val target=prefs.getString(tapKey,"") ?: ""
-        if(target.isBlank()) return
-        val root=rootInActiveWindow ?: return
-        val node=findText(root,target) ?: return
-        if(System.currentTimeMillis()-lastActionAt<1800) return
-        lastActionAt=System.currentTimeMillis()
-        val clicked=clickNode(node)
-        if(clicked) {
-            prefs.edit().putString("phase","WAIT_DONE").apply()
-            Log.i("AutoTask","Tapped target text for step $step")
-            scheduleTimeout(step,"WAIT_DONE")
-        }
     }
 
     private fun collectVisibleText(node:AccessibilityNodeInfo?, out:StringBuilder) {
@@ -292,7 +280,7 @@ class AutomationAccessibilityService: AccessibilityService() {
         if(url.isBlank()) { finishRun("URL未設定"); return }
         try {
             startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            p.edit().putString("phase","WAIT_TAP").apply()
+            p.edit().putString("phase","WAIT_DONE").apply()
             appendLog(step.toString()+"件目のURLを開きました")
             scheduleTimeout(step,"WAIT_TAP")
         } catch(e:Exception) {
