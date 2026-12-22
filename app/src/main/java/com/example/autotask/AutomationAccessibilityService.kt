@@ -60,9 +60,9 @@ class AutomationAccessibilityService: AccessibilityService() {
                 timeoutKey=key
                 if(runWake==null || runWake?.isHeld!=true) {
                     val pm=getSystemService(POWER_SERVICE) as PowerManager
-                    runWake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AutoTask:Accessibility").also { it.acquire(10*60*1000L) }
+                    runWake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AutoTask:Accessibility").also { it.acquire() }
                     @Suppress("DEPRECATION")
-                    screenWake=pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,"AutoTask:Screen").also { it.acquire(10*60*1000L) }
+                    screenWake=pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,"AutoTask:Screen").also { it.acquire() }
                 }
             }
         }
@@ -127,30 +127,6 @@ class AutomationAccessibilityService: AccessibilityService() {
         val combined=visible.toString().replace(Regex("\\s+")," ")
         val compact=combined.replace(Regex("\\s+"),"")
         return phrases.firstOrNull { combined.contains(it) || compact.contains(it.replace(Regex("\\s+"),"")) }
-    }
-
-    private fun findAnySuccess(root:AccessibilityNodeInfo?, event:AccessibilityEvent?):String? {
-        val phrases=listOf("成功しました","手伝いました")
-        val visible=StringBuilder()
-        event?.text?.forEach { visible.append(it).append(" ") }
-        try { event?.contentDescription?.let { visible.append(it).append(" ") } } catch(_:Exception) {}
-        try { collectVisibleText(event?.source,visible) } catch(_:Exception) {}
-        try { collectVisibleText(root,visible) } catch(_:Exception) {}
-        val combined=visible.toString().replace(Regex("\\s+")," ")
-        val compact=combined.replace(Regex("\\s+"),"")
-        return phrases.firstOrNull { combined.contains(it) || compact.contains(it) }
-    }
-
-    private fun handleRecognizedSuccess(step:Int, phrase:String) {
-        val p=getSharedPreferences("task",0)
-        timeoutTasks[step]?.let { handler.removeCallbacks(it) }
-        timeoutTasks.remove(step)
-        recordStepResult(step,"成功","成功文言を検出: "+phrase)
-        val key=if(phrase=="成功しました") "success_phrase_completed" else "success_phrase_helped"
-        val countKey="phraseCount"+step+"_"+key
-        p.edit().putInt(countKey,p.getInt(countKey,0)+1).apply()
-        appendLog(step.toString()+"件目: 成功文言を検出: "+phrase)
-        if(step==1) advanceToSecond("1件目は成功") else finishRun(buildRunSummary())
     }
 
     private fun handleRecognizedError(step:Int, phrase:String, detectedPackage:String?) {
