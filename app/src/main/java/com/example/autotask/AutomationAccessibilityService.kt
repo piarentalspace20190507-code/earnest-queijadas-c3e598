@@ -87,7 +87,7 @@ class AutomationAccessibilityService: AccessibilityService() {
     }
 
     private fun findAnyError(root:AccessibilityNodeInfo):String? {
-        val phrases=listOf("招待に失敗しました","招待に失敗","招待失敗","不明なエラー","一日一回","あなたのアカウント","参加出来ません","状態に失敗しました")
+        val phrases=listOf("招待に失敗しました","招待に失敗","招待失敗","不明なエラー","一日一回","あなたのアカウント","参加出来ません")
         return phrases.firstOrNull { phrase -> findText(root,phrase)!=null }
     }
 
