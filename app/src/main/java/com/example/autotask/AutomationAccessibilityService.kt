@@ -108,7 +108,8 @@ class AutomationAccessibilityService: AccessibilityService() {
         try { collectVisibleText(event?.source,visible) } catch(_:Exception) {}
         try { collectVisibleText(root,visible) } catch(_:Exception) {}
         val combined=visible.toString().replace(Regex("\\s+")," ")
-        return phrases.firstOrNull { combined.contains(it) }
+        val compact=combined.replace(Regex("\\s+"),"")
+        return phrases.firstOrNull { combined.contains(it) || compact.contains(it.replace(Regex("\\s+"),"")) }
     }
 
     private fun handleRecognizedError(step:Int, phrase:String, detectedPackage:String?) {
